@@ -333,36 +333,12 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
             $exprs = $ctx->exprList()->expr();
         }
 
-        if ($funcName === 'print' || $funcName === 'println') {
-            foreach ($exprs as $expr) {
-                $type = $this->visit($expr);
-                if ($type === 'string') {
-                    $this->emit("bl _print_string");
-                } elseif ($type === 'bool') {
-                    $this->emit("bl _print_bool");
-                } else {
-                    $this->emit("bl _print_int");
-                }
-            }
-            if ($funcName === 'println') {
-                $this->emit("mov w1, #10");
-                $this->emit("strb w1, [sp, #-16]!"); 
-                $this->emit("mov x0, #1");
-                $this->emit("mov x1, sp");
-                $this->emit("mov x2, #1");
-                $this->emit("mov x8, #64 // sys_write newline");
-                $this->emit("svc #0");
-                $this->emit("add sp, sp, #16 // restore sp");
-            }
-            return 'int32';
-        }
-
         // PUSH ALL ARGS TO STACK
         foreach ($exprs as $i => $expr) {
             $type = $this->visit($expr);
             $this->emit("stp x0, xzr, [sp, #-16]! // Push arg $i");
         }
-        
+
         // POP ALL ARGS INTO REGISTERS x0-x7 IN ORDER
         // (Iterate backwards since stack is LIFO)
         $total = count($exprs);
@@ -371,7 +347,7 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
         }
         
         $this->emit("bl " . $funcName . " // call");
-        return $this->functions[$funcName] ?? 'int32'; // returned in x0
+        return 'int32'; // Default return type
     }
 
     public function visitVarDecl(\Context\VarDeclContext $ctx)
@@ -452,10 +428,21 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
         $varName = $ctx->getText();
         $sym = $this->env->getVariable($varName);
         if ($sym !== null) {
+            // Si es un arreglo o puntero, a veces queremos la dirección.
+            // Para simplificar: si el tipo contiene '[' o es un puntero '*', 
+            // pero estamos cargando el operando, para un ID normal cargamos su valor.
+            // EXCEPCIÓN: En un IndexExpr, el primaryExpr() llama aquí.
+            
             $this->emit("ldr x0, [x29, #" . $sym->offset . "] // Cargar variable $varName");
+            
+            // Si el tipo es arreglo, lo que acabamos de cargar en x0 es... ¿qué?
+            // En el stack, el arreglo OCUPA el espacio. Su "dirección" es x29 + offset.
+            if (strpos($sym->type, '[') !== false) {
+                $this->emit("mov x0, x29");
+                $this->emit("add x0, x0, #" . $sym->offset . " // Es arreglo, devolver dirección base");
+            }
+            
             return $sym->type;
-        } else {
-            // Global/Error
         }
         return 'int32';
     }
@@ -475,6 +462,32 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
         $this->emit("cmp x0, #0");
         $this->emit("cset x0, eq // !expr -> 1 if eq 0");
         return 'bool';
+    }
+
+    public function visitIndexExpr(\Context\IndexExprContext $ctx) {
+        $this->visit($ctx->primaryExpr()); // Base address in x0
+        $this->emit("mov x1, x0 // x1 = base address");
+        $this->visit($ctx->expr()); // Index in x0
+        $this->emit("mov x2, #8");
+        $this->emit("mul x0, x0, x2 // index * 8");
+        $this->emit("ldr x0, [x1, x0] // Load value from array index");
+        return 'int32';
+    }
+
+    public function visitAddressOf(\Context\AddressOfContext $ctx) {
+        $varName = $ctx->expr()->getText();
+        $sym = $this->env->getVariable($varName);
+        if ($sym) {
+            $this->emit("mov x0, x29");
+            $this->emit("add x0, x0, #" . $sym->offset . " // Load address of $varName");
+        }
+        return 'pointer';
+    }
+
+    public function visitDeref(\Context\DerefContext $ctx) {
+        $this->visit($ctx->expr()); // Direccion en x0
+        $this->emit("ldr x0, [x0] // Dereferencia puntero");
+        return 'int32';
     }
 
     public function visitMultiplicativeExpr(\Context\MultiplicativeExprContext $ctx) {
@@ -556,15 +569,12 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
         if ($left === 'fmt' && $method === 'Println') {
             if ($ctx->exprList()) {
                 foreach ($ctx->exprList()->expr() as $expr) {
-                    $type = $this->visit($expr); var_dump("DEBUG TYPE: " . $type);
+                    $type = $this->visit($expr);
                     if ($type === 'string') {
                         $this->emit("bl _print_string");
                     } elseif ($type === 'bool') {
                         $this->emit("bl _print_bool");
-                    } elseif ($type === 'int32' || $type === 'int') {
-                        $this->emit("bl _print_int");
                     } else {
-                        // Fallback or explicit string literal check
                         $this->emit("bl _print_int");
                     }
                 }
@@ -589,59 +599,57 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
     // BLOCK B: CONTROL FLOW, RELATIONAL & LOGICAL OPS
     // =================================================================
 
+    public function visitSimpleLvalue(\Context\SimpleLvalueContext $ctx) {
+        $varName = $ctx->getText();
+        $sym = $this->env->getVariable($varName);
+        if ($sym) {
+            $this->emit("ldr x0, [x29, #" . $sym->offset . "] // Cargar variable $varName (simple lvalue)");
+            return $sym->type;
+        }
+        return 'int32';
+    }
+
     public function visitAssignStmt(\Context\AssignStmtContext $ctx)
     {
-        $lvalueList = $ctx->lvalueList();
-        $exprList = $ctx->exprList();
-        
-        if (!$lvalueList) return 'int32';
-        
-        $lvalues = $lvalueList->lvalue();
-        $exprs = $exprList ? $exprList->expr() : [];
+        $lvalues = $ctx->lvalueList()->lvalue();
+        $exprs = $ctx->exprList()->expr();
 
         foreach ($lvalues as $i => $lval) {
-            $expr = $exprs[$i] ?? $exprs[0];
-            $this->visit($expr); // Eval right side, result in x0
+            $expr = $exprs[$i] ?? end($exprs);
+            $this->visit($expr); // Resultado en x0
 
             if ($lval instanceof \Context\IndexLvalueContext) {
-                // array assignment a[expr]
                 $this->emit("stp x0, xzr, [sp, #-16]! // Save RHS");
                 
-                $baseText = preg_replace('/\[.*$/', '', $lval->getText());
-                $sym = $this->env->getVariable($baseText);
-                
-                $this->visit($lval->expr()); // index in x0
-                
+                // Evaluar base (debe ser un IdentOperand o similar que devuelva la dirección)
+                // Para simplificar, asumimos que el lvalue base es un ID
+                $baseLval = $lval->lvalue();
+                $varName = $baseLval->getText();
+                $sym = $this->env->getVariable($varName);
+
+                $this->visit($lval->expr()); // Indice en x0
                 $this->emit("mov x1, #8");
                 $this->emit("mul x0, x0, x1 // index * 8");
                 
                 $this->emit("mov x1, x29");
-                if ($sym && $sym->offset < 0) {
-                    $this->emit("sub x1, x1, #" . abs($sym->offset));
-                } else if ($sym) {
-                    $this->emit("add x1, x1, #" . $sym->offset);
-                }
-                $this->emit("add x1, x1, x0 // x1 = base + index*8");
+                $this->emit("add x1, x1, #" . $sym->offset . " // Direccion base de $varName");
+                $this->emit("add x1, x1, x0 // x1 = base + offset");
                 
-                $this->emit("ldp x0, xzr, [sp], #16 // Pop RHS");
-                $this->emit("str x0, [x1] // Asignar a arreglo");
+                $this->emit("ldp x0, xzr, [sp], #16 // Recuperar RHS");
+                $this->emit("str x0, [x1] // Guardar en arreglo");
 
             } elseif ($lval instanceof \Context\DerefLvalueContext) {
-                // pointer deref assignment *p = 5
-                $this->emit("stp x0, xzr, [sp, #-16]! // Guardar RHS");
-                $baseText = preg_replace('/^\*/', '', $lval->getText());
-                $sym = $this->env->getVariable($baseText);
-                
-                if ($sym) {
-                    $this->emit("ldr x1, [x29, #" . $sym->offset . "] // Get pointer address");
-                    $this->emit("ldp x0, xzr, [sp], #16 // Pop RHS into x0");
-                    $this->emit("str x0, [x1] // Asignar a dir de puntero");
-                }
+                $this->emit("stp x0, xzr, [sp, #-16]! // Save RHS");
+                $this->visit($lval->lvalue()); // La dirección del puntero ahora en x0
+                $this->emit("mov x1, x0 // x1 = direccion destino");
+                $this->emit("ldp x0, xzr, [sp], #16 // Recuperar RHS");
+                $this->emit("str x0, [x1] // Guardar en destino del puntero");
+
             } else {
                 $varName = $lval->getText();
                 $sym = $this->env->getVariable($varName);
-                if ($sym !== null) {
-                    $this->emit("str x0, [x29, #" . $sym->offset . "] // assign $varName");
+                if ($sym) {
+                    $this->emit("str x0, [x29, #" . $sym->offset . "] // Asignar a $varName");
                 }
             }
         }
