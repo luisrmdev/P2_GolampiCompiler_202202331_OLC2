@@ -14,6 +14,8 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
     private array $textSection = []; // .text
     private int $labelCounter = 0;
     private Environment $env;
+    private array $environments = []; // Store all environments for the report
+    private array $errors = [];       // Store semantic errors
 
     // ARM64 Output buffer
     private array $output = [];
@@ -21,6 +23,7 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
     public function __construct()
     {
         $this->env = new Environment(); // Global environment
+        $this->environments[] = $this->env;
     }
 
     public function newLabel(string $prefix = "L"): string
@@ -253,6 +256,7 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
         // Push a new scope
         $oldEnv = $this->env;
         $this->env = new Environment($oldEnv);
+        $this->environments[] = $this->env;
 
         // Param mapping
         // x0, x1.. x7 -> offset local variables
@@ -789,6 +793,7 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
         
         $oldEnv = $this->env;
         $this->env = new Environment($oldEnv);
+        $this->environments[] = $this->env;
 
         if ($clause->forInit()) {
             $this->visit($clause->forInit());
@@ -888,5 +893,65 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
     public function visitForPostIncDec(\Context\ForPostIncDecContext $ctx) { $this->visit($ctx->incDecStmt()); return 'int32'; }
     public function visitForPostAssign(\Context\ForPostAssignContext $ctx) { $this->visit($ctx->assignStmt()); return 'int32'; }
 
-    // TODO: Implement more visitors for nodes in BLOCK A, B, C...
+    // =================================================================
+    // REPORT GENERATION
+    // =================================================================
+
+    public function generateSymbolTableHTML(): string
+    {
+        $html = "<html><head><title>Tabla de Símbolos</title>";
+        $html .= "<style>table { border-collapse: collapse; width: 100%; } th, td { border: 1px solid #ddd; padding: 8px; text-align: left; } th { background-color: #4CAF50; color: white; }</style></head>";
+        $html .= "<body><h1>Reporte: Tabla de Símbolos</h1><table>";
+        $html .= "<tr><th>Nombre</th><th>Tipo</th><th>Tamaño</th><th>Offset</th><th>Ámbito</th></tr>";
+
+        foreach ($this->environments as $index => $env) {
+            $scopeName = ($index === 0) ? "Global" : "Local (Scope $index)";
+            foreach ($env->getAllSymbols() as $sym) {
+                $html .= "<tr>";
+                $html .= "<td>{$sym->name}</td>";
+                $html .= "<td>{$sym->type}</td>";
+                $html .= "<td>{$sym->size}</td>";
+                $html .= "<td>{$sym->offset}</td>";
+                $html .= "<td>$scopeName</td>";
+                $html .= "</tr>";
+            }
+        }
+
+        $html .= "</table></body></html>";
+        return $html;
+    }
+
+    public function generateErrorReportHTML(): string
+    {
+        $html = "<html><head><title>Reporte de Errores</title>";
+        $html .= "<style>table { border-collapse: collapse; width: 100%; } th, td { border: 1px solid #ddd; padding: 8px; text-align: left; } th { background-color: #f44336; color: white; }</style></head>";
+        $html .= "<body><h1>Reporte: Errores Semánticos</h1><table>";
+        $html .= "<tr><th>Tipo</th><th>Descripción</th><th>Línea</th><th>Columna</th></tr>";
+
+        if (empty($this->errors)) {
+            $html .= "<tr><td colspan='4'>No se detectaron errores semánticos.</td></tr>";
+        } else {
+            foreach ($this->errors as $err) {
+                $html .= "<tr>";
+                $html .= "<td>{$err['type']}</td>";
+                $html .= "<td>{$err['desc']}</td>";
+                $html .= "<td>{$err['line']}</td>";
+                $html .= "<td>{$err['col']}</td>";
+                $html .= "</tr>";
+            }
+        }
+
+        $html .= "</table></body></html>";
+        return $html;
+    }
+
+    private function addError(string $desc, $ctx, string $type = "Semántico")
+    {
+        $this->errors[] = [
+            'type' => $type,
+            'desc' => $desc,
+            'line' => $ctx->start->getLine(),
+            'col'  => $ctx->start->getCharPositionInLine()
+        ];
+    }
 }

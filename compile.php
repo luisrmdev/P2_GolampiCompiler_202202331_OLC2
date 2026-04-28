@@ -31,11 +31,16 @@ echo $tree->toStringTree($parser->getRuleNames()) . "
 $visitor = new GolampiCompilerVisitor();
 $visitor->visit($tree);
 
+// Generar Reportes (OBLIGATORIO Proyecto 2)
+file_put_contents("symbol_table.html", $visitor->generateSymbolTableHTML());
+file_put_contents("errors.html", $visitor->generateErrorReportHTML());
+
 $asm = $visitor->getOutput();
 $outputFile = str_replace(".gol", ".s", $inputFile);
 file_put_contents($outputFile, $asm);
 
 echo "Compilado a $outputFile exitosamente.\n";
+echo "Reportes generados: symbol_table.html, errors.html\n";
 
 $objectFile = str_replace(".gol", ".o", $inputFile);
 $binFile = str_replace(".gol", ".bin", $inputFile);

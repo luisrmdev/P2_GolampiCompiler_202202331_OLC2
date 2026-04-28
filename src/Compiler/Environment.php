@@ -42,6 +42,16 @@ class Environment
         return null;
     }
 
+    public function getAllSymbols(): array
+    {
+        return $this->variables;
+    }
+
+    public function getParent(): ?Environment
+    {
+        return $this->parent;
+    }
+
     public function getCurrentOffset(): int
     {
         return $this->currentOffset;
