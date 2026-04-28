@@ -851,6 +851,71 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
         return 'int32';
     }
 
+    public function visitStmtSwitch(\Context\StmtSwitchContext $ctx) {
+        return $this->visit($ctx->switchStmt());
+    }
+
+    public function visitSwitchStmt(\Context\SwitchStmtContext $ctx)
+    {
+        if ($ctx->expr()) {
+            $this->visit($ctx->expr());
+        } else {
+            $this->emit("mov x0, #1 // switch true");
+        }
+        
+        $this->emit("stp x0, xzr, [sp, #-16]! // Save switch value");
+
+        $labelEnd = $this->newLabel(".L_switch_end");
+        $defaultLabel = null;
+        $caseLabels = [];
+
+        // 1. Comparison Phase
+        foreach ($ctx->caseClause() as $i => $clause) {
+            if ($clause instanceof \Context\SwitchCaseContext) {
+                $blockLabel = $this->newLabel(".L_case_block_$i");
+                $caseLabels[$i] = $blockLabel;
+                
+                foreach ($clause->exprList()->expr() as $expr) {
+                    $this->visit($expr);
+                    $this->emit("ldr x1, [sp] // Get switch value");
+                    $this->emit("cmp x1, x0");
+                    $this->emit("b.eq $blockLabel");
+                }
+            } else {
+                $defaultLabel = $this->newLabel(".L_case_default");
+                $caseLabels[$i] = $defaultLabel;
+            }
+        }
+
+        if ($defaultLabel) {
+            $this->emit("b $defaultLabel");
+        } else {
+            $this->emit("b $labelEnd");
+        }
+
+        // 2. Blocks Phase
+        foreach ($ctx->caseClause() as $i => $clause) {
+            $this->emitLabel($caseLabels[$i]);
+            
+            // Push new scope for case block
+            $oldEnv = $this->env;
+            $this->env = new Environment($oldEnv, "bloque");
+            $this->environments[] = $this->env;
+
+            foreach ($clause->stmt() as $stmt) {
+                $this->visit($stmt);
+            }
+
+            $this->env = $oldEnv;
+            $this->emit("b $labelEnd");
+        }
+
+        $this->emitLabel($labelEnd);
+        $this->emit("add sp, sp, #16 // Clean switch value");
+
+        return 'int32';
+    }
+
     public function visitStmtShortVarDecl(\Context\StmtShortVarDeclContext $ctx)
     {
         $this->visit($ctx->shortVarDecl());
