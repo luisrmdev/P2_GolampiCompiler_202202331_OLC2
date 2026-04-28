@@ -18,9 +18,15 @@ if (!file_exists($inputFile)) {
 $code = file_get_contents($inputFile);
 
 $input = InputStream::fromString($code);
-$lexer = new GolampiLexer($input);
+$lexer = new \GolampiLexer($input);
+$errorListener = new \Compiler\GolampiErrorListener();
+$lexer->removeErrorListeners();
+$lexer->addErrorListener($errorListener);
+
 $tokens = new CommonTokenStream($lexer);
-$parser = new GolampiParser($tokens);
+$parser = new \GolampiParser($tokens);
+$parser->removeErrorListeners();
+$parser->addErrorListener($errorListener);
 
 // Obtener el AST (Program)
 $tree = $parser->program();
@@ -29,6 +35,9 @@ echo $tree->toStringTree($parser->getRuleNames()) . "
 
 // Compilar
 $visitor = new GolampiCompilerVisitor();
+foreach ($errorListener->getErrors() as $err) {
+    $visitor->addExternalError($err['type'], $err['desc'], $err['line'], $err['col']);
+}
 $visitor->visit($tree);
 
 // Generar Reportes (OBLIGATORIO Proyecto 2)

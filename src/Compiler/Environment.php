@@ -8,10 +8,12 @@ class Environment
     /** @var array<string, Symbol> */
     private array $variables = [];
     private int $currentOffset = 0; // Current negative offset for this frame pointer
+    private string $scopeName;
 
-    public function __construct(?Environment $parent = null)
+    public function __construct(?Environment $parent = null, string $scopeName = "bloque")
     {
         $this->parent = $parent;
+        $this->scopeName = $scopeName;
         // If we are descending into a block not bound to a new function,
         // we might inherit the frame base from parent. For a compiler, it's safer
         // to manage offsets per FUNCTION frame. We'll track it from the top-level
@@ -19,14 +21,19 @@ class Environment
         $this->currentOffset = $parent ? $parent->getCurrentOffset() : 0;
     }
 
-    public function setVariable(string $name, string $type, int $size): Symbol
+    public function setVariable(string $name, string $type, int $size, int $line = 0, int $column = 0, string $value = "—"): Symbol
     {
         // Align to 8 bytes in stack typical for AArch64 simple implementation
         $this->currentOffset -= 8; 
         
-        $sym = new Symbol($name, $type, $size, $this->currentOffset);
+        $sym = new Symbol($name, $type, $size, $this->currentOffset, $line, $column, $value);
         $this->variables[$name] = $sym;
         return $sym;
+    }
+
+    public function getScopeName(): string
+    {
+        return $this->scopeName;
     }
 
     public function getVariable(string $name): ?Symbol

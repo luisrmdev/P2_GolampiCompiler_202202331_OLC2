@@ -22,7 +22,7 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
 
     public function __construct()
     {
-        $this->env = new Environment(); // Global environment
+        $this->env = new Environment(null, "global"); // Global environment
         $this->environments[] = $this->env;
     }
 
@@ -255,7 +255,7 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
         
         // Push a new scope
         $oldEnv = $this->env;
-        $this->env = new Environment($oldEnv);
+        $this->env = new Environment($oldEnv, "función");
         $this->environments[] = $this->env;
 
         // Param mapping
@@ -362,7 +362,9 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
 
         foreach ($idList as $i => $idNode) {
             $varName = $idNode->getText();
-            $sym = $this->env->setVariable($varName, $type, 8);
+            $line = $idNode->getSymbol()->getLine();
+            $col = $idNode->getSymbol()->getCharPositionInLine();
+            $sym = $this->env->setVariable($varName, $type, 8, $line, $col);
 
             // Reserve the space on the stack dynamically. Keeping it simple: 16 bytes for padding
             $this->emit("sub sp, sp, #16 // Reservar espacio para variable: $varName");
@@ -792,7 +794,7 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
         $clause = $ctx->forClause();
         
         $oldEnv = $this->env;
-        $this->env = new Environment($oldEnv);
+        $this->env = new Environment($oldEnv, "ciclo");
         $this->environments[] = $this->env;
 
         if ($clause->forInit()) {
@@ -833,6 +835,11 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
         $labelEnd = $this->newLabel(".L_for_end");
 
         $this->loopStack[] = [$labelStart, $labelEnd];
+
+        $oldEnv = $this->env;
+        $this->env = new Environment($oldEnv, "ciclo");
+        $this->environments[] = $this->env;
+
         $this->emitLabel($labelStart);
         
         $this->visit($ctx->block());
@@ -855,7 +862,9 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
         $idList = $ctx->idList()->ID();
         foreach ($idList as $i => $idNode) {
             $varName = $idNode->getText();
-            $sym = $this->env->setVariable($varName, 'int32', 8); 
+            $line = $idNode->getSymbol()->getLine();
+            $col = $idNode->getSymbol()->getCharPositionInLine();
+            $sym = $this->env->setVariable($varName, 'int32', 8, $line, $col); 
             $this->emit("sub sp, sp, #16 // var $varName :=");
             if ($ctx->exprList() && $ctx->exprList()->expr($i)) {
                 $this->visit($ctx->exprList()->expr($i));
@@ -902,17 +911,18 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
         $html = "<html><head><title>Tabla de Símbolos</title>";
         $html .= "<style>table { border-collapse: collapse; width: 100%; } th, td { border: 1px solid #ddd; padding: 8px; text-align: left; } th { background-color: #4CAF50; color: white; }</style></head>";
         $html .= "<body><h1>Reporte: Tabla de Símbolos</h1><table>";
-        $html .= "<tr><th>Nombre</th><th>Tipo</th><th>Tamaño</th><th>Offset</th><th>Ámbito</th></tr>";
+        $html .= "<tr><th>Identificador</th><th>Tipo</th><th>Ámbito</th><th>Valor</th><th>Línea</th><th>Columna</th></tr>";
 
-        foreach ($this->environments as $index => $env) {
-            $scopeName = ($index === 0) ? "Global" : "Local (Scope $index)";
+        foreach ($this->environments as $env) {
+            $scopeName = $env->getScopeName();
             foreach ($env->getAllSymbols() as $sym) {
                 $html .= "<tr>";
                 $html .= "<td>{$sym->name}</td>";
                 $html .= "<td>{$sym->type}</td>";
-                $html .= "<td>{$sym->size}</td>";
-                $html .= "<td>{$sym->offset}</td>";
                 $html .= "<td>$scopeName</td>";
+                $html .= "<td>{$sym->value}</td>";
+                $html .= "<td>{$sym->line}</td>";
+                $html .= "<td>{$sym->column}</td>";
                 $html .= "</tr>";
             }
         }
@@ -926,13 +936,14 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
         $html = "<html><head><title>Reporte de Errores</title>";
         $html .= "<style>table { border-collapse: collapse; width: 100%; } th, td { border: 1px solid #ddd; padding: 8px; text-align: left; } th { background-color: #f44336; color: white; }</style></head>";
         $html .= "<body><h1>Reporte: Errores Semánticos</h1><table>";
-        $html .= "<tr><th>Tipo</th><th>Descripción</th><th>Línea</th><th>Columna</th></tr>";
+        $html .= "<tr><th>#</th><th>Tipo</th><th>Descripción</th><th>Línea</th><th>Columna</th></tr>";
 
         if (empty($this->errors)) {
-            $html .= "<tr><td colspan='4'>No se detectaron errores semánticos.</td></tr>";
+            $html .= "<tr><td colspan='5'>No se detectaron errores semánticos.</td></tr>";
         } else {
-            foreach ($this->errors as $err) {
+            foreach ($this->errors as $idx => $err) {
                 $html .= "<tr>";
+                $html .= "<td>" . ($idx + 1) . "</td>";
                 $html .= "<td>{$err['type']}</td>";
                 $html .= "<td>{$err['desc']}</td>";
                 $html .= "<td>{$err['line']}</td>";
@@ -952,6 +963,16 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
             'desc' => $desc,
             'line' => $ctx->start->getLine(),
             'col'  => $ctx->start->getCharPositionInLine()
+        ];
+    }
+
+    public function addExternalError(string $type, string $desc, int $line, int $col)
+    {
+        $this->errors[] = [
+            'type' => $type,
+            'desc' => $desc,
+            'line' => $line,
+            'col'  => $col
         ];
     }
 }
