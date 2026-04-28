@@ -10,7 +10,12 @@ use GolampiBaseVisitor;
 
 class GolampiCompilerVisitor extends GolampiBaseVisitor
 {
-    private array $dataSection = []; // .data
+    private array $dataSection = ["_heap_ptr: .quad _heap_start"]; // .data
+    private array $bssSection = [
+        ".section .bss",
+        ".align 4",
+        "_heap_start: .skip 1000000 // 1MB Heap"
+    ];
     private array $textSection = []; // .text
     private int $labelCounter = 0;
     private Environment $env;
@@ -56,6 +61,9 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
             $out .= implode("\n", $this->dataSection) . "\n\n";
         }
 
+        // Output BSS section
+        $out .= implode("\n", $this->bssSection) . "\n\n";
+
         // Output TEXT section
         $out .= ".section .text\n";
         $out .= ".align 2\n";
@@ -99,6 +107,27 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
         $this->emitPrintStringRoutine();
         $this->emitPrintBoolRoutine();
         $this->emitPrintFloatRoutine();
+        $this->emitMallocRoutine();
+    }
+
+    private function emitMallocRoutine()
+    {
+        // Simple malloc: returns current _heap_ptr and increments it
+        // Size in x0. Return address in x0.
+        $this->emitLabel("_malloc");
+        $this->emit("adrp x1, _heap_ptr");
+        $this->emit("add x1, x1, :lo12:_heap_ptr");
+        $this->emit("ldr x2, [x1] // Current ptr");
+        $this->emit("mov x3, x2 // Save for return");
+        $this->emit("add x2, x2, x0 // Increment");
+        
+        // Align to 16 bytes
+        $this->emit("add x2, x2, #15");
+        $this->emit("and x2, x2, #~15");
+        
+        $this->emit("str x2, [x1] // Update ptr");
+        $this->emit("mov x0, x3");
+        $this->emit("ret");
     }
 
     private function emitPrintIntNoNlRoutine()
@@ -458,18 +487,20 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
             }
 
             $sym = $this->env->setVariable($varName, $type, 8, $line, $col);
-
-            // Reserve the space on the stack dynamically. Keeping it simple: 16 bytes for padding
             $this->emit("sub sp, sp, #16 // Reservar espacio para variable: $varName");
 
-            if ($hasAssign && $ctx->exprList() && $ctx->exprList()->expr($i)) {
+            // HEAP ALLOCATION FOR ARRAYS
+            if (strpos($type, '[') !== false) {
+                // Determine size: [N]T
+                preg_match('/\[(\d+)\]/', $type, $matches);
+                $count = isset($matches[1]) ? (int)$matches[1] : 1;
+                $totalSize = $count * 8;
+                
+                $this->emit("mov x0, #$totalSize");
+                $this->emit("bl _malloc");
+                $this->emit("str x0, [x29, #" . $sym->offset . "] // Guardar puntero al HEAP para el arreglo");
+            } else if ($hasAssign && $ctx->exprList() && $ctx->exprList()->expr($i)) {
                 $exprType = $this->visit($ctx->exprList()->expr($i));
-                if ($exprType !== $type && $type !== 'pointer' && $exprType !== 'nil') {
-                     // Solo error si no son compatibles (simplificado)
-                     // $this->addError("Tipo incompatible: se esperaba $type, se obtuvo $exprType", $ctx->exprList()->expr($i));
-                }
-                // x0 -> Evaluate right side
-                // str x0, [x29, offset] -> Save it to the variable's offset
                 $this->emit("str x0, [x29, #" . $sym->offset . "] // Asignar a $varName");
             } else {
                 $this->emit("mov x0, #0");
@@ -554,8 +585,8 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
         if ($sym !== null) {
             $this->emit("ldr x0, [x29, #" . $sym->offset . "] // Cargar variable $varName");
             if (strpos($sym->type, '[') !== false) {
-                $this->emit("mov x0, x29");
-                $this->emit("add x0, x0, #" . $sym->offset . " // Es arreglo, devolver dirección base");
+                // Now arrays are in Heap, and x0 already contains the pointer loaded from [x29, offset]
+                $this->emit("// Es arreglo (HEAP), x0 ya tiene la dirección base");
             }
             return $sym->type;
         } else {
@@ -773,8 +804,7 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
                 $this->emit("mov x1, #8");
                 $this->emit("mul x0, x0, x1 // index * 8");
                 
-                $this->emit("mov x1, x29");
-                $this->emit("add x1, x1, #" . $sym->offset . " // Direccion base de $varName");
+                $this->emit("ldr x1, [x29, #" . $sym->offset . "] // Base address from Heap");
                 $this->emit("add x1, x1, x0 // x1 = base + offset");
                 
                 $this->emit("ldp x0, xzr, [sp], #16 // Recuperar RHS");
