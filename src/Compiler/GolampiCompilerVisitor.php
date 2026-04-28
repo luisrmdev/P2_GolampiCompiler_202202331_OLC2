@@ -333,9 +333,33 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
             $exprs = $ctx->exprList()->expr();
         }
 
+        if ($funcName === 'print' || $funcName === 'println') {
+            foreach ($exprs as $expr) {
+                $type = $this->visit($expr);
+                if ($type === 'string') {
+                    $this->emit("bl _print_string");
+                } elseif ($type === 'bool') {
+                    $this->emit("bl _print_bool");
+                } else {
+                    $this->emit("bl _print_int");
+                }
+            }
+            if ($funcName === 'println') {
+                $this->emit("mov w1, #10");
+                $this->emit("strb w1, [sp, #-16]!"); 
+                $this->emit("mov x0, #1");
+                $this->emit("mov x1, sp");
+                $this->emit("mov x2, #1");
+                $this->emit("mov x8, #64 // sys_write newline");
+                $this->emit("svc #0");
+                $this->emit("add sp, sp, #16 // restore sp");
+            }
+            return 'int32';
+        }
+
         // PUSH ALL ARGS TO STACK
         foreach ($exprs as $i => $expr) {
-            $type = $this->visit($expr); var_dump("DEBUG TYPE: " . $type);
+            $type = $this->visit($expr);
             $this->emit("stp x0, xzr, [sp, #-16]! // Push arg $i");
         }
         
@@ -579,7 +603,7 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
             $expr = $exprs[$i] ?? $exprs[0];
             $this->visit($expr); // Eval right side, result in x0
 
-            if ($lval->LBRACK() !== null) {
+            if ($lval instanceof \Context\IndexLvalueContext) {
                 // array assignment a[expr]
                 $this->emit("stp x0, xzr, [sp, #-16]! // Save RHS");
                 
@@ -602,7 +626,7 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
                 $this->emit("ldp x0, xzr, [sp], #16 // Pop RHS");
                 $this->emit("str x0, [x1] // Asignar a arreglo");
 
-            } elseif ($lval->STAR() !== null) {
+            } elseif ($lval instanceof \Context\DerefLvalueContext) {
                 // pointer deref assignment *p = 5
                 $this->emit("stp x0, xzr, [sp, #-16]! // Guardar RHS");
                 $baseText = preg_replace('/^\*/', '', $lval->getText());
