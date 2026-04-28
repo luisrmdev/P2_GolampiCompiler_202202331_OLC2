@@ -98,6 +98,93 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
         $this->emitPrintIntRoutine();
         $this->emitPrintStringRoutine();
         $this->emitPrintBoolRoutine();
+        $this->emitPrintFloatRoutine();
+    }
+
+    private function emitPrintIntNoNlRoutine()
+    {
+        $this->emitLabel("_print_int_no_nl");
+        $this->emit("stp x29, x30, [sp, #-48]! // Prologo print_int");
+        $this->emit("mov x29, sp");
+        $this->emit("cbnz x0, .L_print_int_nonzero_no_nl");
+        $this->emit("mov w1, #'0'");
+        $this->emit("strb w1, [sp, #31]");
+        $this->emit("mov x1, sp");
+        $this->emit("add x1, x1, #31");
+        $this->emit("mov x2, #1");
+        $this->emit("b .L_print_int_do_sys_no_nl");
+        $this->emitLabel(".L_print_int_nonzero_no_nl");
+        $this->emit("mov x10, #0");
+        $this->emit("cmp x0, #0");
+        $this->emit("b.ge .L_print_int_pos_no_nl");
+        $this->emit("mov x10, #1");
+        $this->emit("neg x0, x0");
+        $this->emitLabel(".L_print_int_pos_no_nl");
+        $this->emit("mov x1, sp");
+        $this->emit("add x1, x1, #32");
+        $this->emit("mov x2, #10");
+        $this->emitLabel(".L_print_int_loop_no_nl");
+        $this->emit("udiv x3, x0, x2");
+        $this->emit("msub x4, x3, x2, x0");
+        $this->emit("add x4, x4, #'0'");
+        $this->emit("sub x1, x1, #1");
+        $this->emit("strb w4, [x1]");
+        $this->emit("mov x0, x3");
+        $this->emit("cbnz x0, .L_print_int_loop_no_nl");
+        $this->emit("cbz x10, .L_print_int_calc_len_no_nl");
+        $this->emit("sub x1, x1, #1");
+        $this->emit("mov w4, #'-'");
+        $this->emit("strb w4, [x1]");
+        $this->emitLabel(".L_print_int_calc_len_no_nl");
+        $this->emit("mov x2, sp");
+        $this->emit("add x2, x2, #32");
+        $this->emit("sub x2, x2, x1");
+        $this->emitLabel(".L_print_int_do_sys_no_nl");
+        $this->emit("mov x0, #1");
+        $this->emit("mov x8, #64");
+        $this->emit("svc #0");
+        $this->emit("ldp x29, x30, [sp], #48");
+        $this->emit("ret");
+    }
+
+    private function emitPrintFloatRoutine()
+    {
+        $this->emitPrintIntNoNlRoutine();
+        $this->emitLabel("_print_float");
+        $this->emit("stp x29, x30, [sp, #-32]!");
+        $this->emit("mov x29, sp");
+        
+        // Whole part
+        $this->emit("fcvtzs w0, s0");
+        $this->emit("str s0, [sp, #-16]! // Save s0");
+        $this->emit("bl _print_int_no_nl");
+        
+        // Print '.'
+        $this->emit("mov w1, #'.'");
+        $this->emit("strb w1, [sp, #31]");
+        $this->emit("mov x0, #1");
+        $this->emit("add x1, sp, #31");
+        $this->emit("mov x2, #1");
+        $this->emit("mov x8, #64");
+        $this->emit("svc #0");
+        
+        // Decimals (simplificado: x100)
+        $this->emit("ldr s0, [sp], #16 // Recover s0");
+        $this->emit("fcvtzs w1, s0");
+        $this->emit("scvtf s1, w1");
+        $this->emit("fsub s0, s0, s1 // fraction");
+        $this->emit("mov w1, #100");
+        $this->emit("scvtf s1, w1");
+        $this->emit("fmul s0, s0, s1");
+        $this->emit("fcvtzs w0, s0");
+        $this->emit("cmp w0, #0");
+        $this->emit("b.ge .L_print_float_pos");
+        $this->emit("neg w0, w0");
+        $this->emitLabel(".L_print_float_pos");
+        $this->emit("bl _print_int"); // Con newline al final
+        
+        $this->emit("ldp x29, x30, [sp], #32");
+        $this->emit("ret");
     }
 
     private function emitPrintIntRoutine()
@@ -404,6 +491,27 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
         return 'int32';
     }
 
+    public function visitRuneLit(\Context\RuneLitContext $ctx)
+    {
+        $char = trim($ctx->getText(), "'");
+        $val = ord($char);
+        $this->emit("mov x0, #$val // Cargar rune $char ($val)");
+        return 'rune';
+    }
+
+    public function visitFloatLit(\Context\FloatLitContext $ctx)
+    {
+        $val = $ctx->getText();
+        $label = $this->newLabel("F_LIT");
+        $this->dataSection[] = "$label: .float $val";
+        
+        $this->emit("adrp x0, $label");
+        $this->emit("add x0, x0, :lo12:$label");
+        $this->emit("ldr s0, [x0] // Cargar float $val");
+        $this->emit("fmov w0, s0");
+        return 'float32';
+    }
+
     public function visitStringLit(\Context\StringLitContext $ctx)
     {
         $val = $ctx->getText();
@@ -497,13 +605,23 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
     }
 
     public function visitMultiplicativeExpr(\Context\MultiplicativeExprContext $ctx) {
-        $this->visit($ctx->expr(0));
+        $typeL = $this->visit($ctx->expr(0));
         $this->emit("stp x0, xzr, [sp, #-16]! // Save left operand");
 
-        $this->visit($ctx->expr(1));
+        $typeR = $this->visit($ctx->expr(1));
         $this->emit("ldp x1, xzr, [sp], #16 // Pop left operand into x1");
 
         $op = $ctx->op->getText();
+
+        if ($typeL === 'float32' || $typeR === 'float32') {
+            $this->emit("fmov s1, w1");
+            $this->emit("fmov s0, w0");
+            if ($op === '*') $this->emit("fmul s0, s1, s0");
+            elseif ($op === '/') $this->emit("fdiv s0, s1, s0");
+            $this->emit("fmov w0, s0");
+            return 'float32';
+        }
+
         if ($op === '*') {
             $this->emit("mul x0, x1, x0 // x1 * x0");
         } elseif ($op === '/') {
@@ -549,15 +667,23 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
     // Operations 
     public function visitAdditiveExpr(\Context\AdditiveExprContext $ctx)
     {
-        $this->visit($ctx->expr(0));
-        // Use stack to preserve x0 between calls
+        $typeL = $this->visit($ctx->expr(0));
         $this->emit("stp x0, xzr, [sp, #-16]! // Save left operand");
 
-        $this->visit($ctx->expr(1));
-        // Recover left into x1
+        $typeR = $this->visit($ctx->expr(1));
         $this->emit("ldp x1, xzr, [sp], #16 // Pop left operand");
 
         $op = $ctx->op->getText();
+
+        if ($typeL === 'float32' || $typeR === 'float32') {
+            $this->emit("fmov s1, w1");
+            $this->emit("fmov s0, w0");
+            if ($op === '+') $this->emit("fadd s0, s1, s0");
+            else $this->emit("fsub s0, s1, s0");
+            $this->emit("fmov w0, s0");
+            return 'float32';
+        }
+
         if ($op === '+') {
             $this->emit("add x0, x1, x0 // x0 = x1 + x0");
         } elseif ($op === '-') {
@@ -580,6 +706,9 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
                         $this->emit("bl _print_string");
                     } elseif ($type === 'bool') {
                         $this->emit("bl _print_bool");
+                    } elseif ($type === 'float32') {
+                        $this->emit("fmov s0, w0");
+                        $this->emit("bl _print_float");
                     } else {
                         $this->emit("bl _print_int");
                     }
@@ -929,12 +1058,20 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
             $varName = $idNode->getText();
             $line = $idNode->getSymbol()->getLine();
             $col = $idNode->getSymbol()->getCharPositionInLine();
-            $sym = $this->env->setVariable($varName, 'int32', 8, $line, $col); 
-            $this->emit("sub sp, sp, #16 // var $varName :=");
+            
+            // First visit the expression to get the type
+            $type = 'int32';
             if ($ctx->exprList() && $ctx->exprList()->expr($i)) {
-                $this->visit($ctx->exprList()->expr($i));
-                $this->emit("str x0, [x29, #" . $sym->offset . "]");
+                // To avoid emitting code before reserving space, we might need to visit twice or 
+                // just assume the first pass only for type. 
+                // For simplicity in this compiler, we'll visit, get type, then set variable.
+                $type = $this->visit($ctx->exprList()->expr($i));
             }
+            
+            $sym = $this->env->setVariable($varName, $type, 8, $line, $col); 
+            $this->emit("sub sp, sp, #16 // var $varName :=");
+            // x0 already has the value from $this->visit(...) above
+            $this->emit("str x0, [x29, #" . $sym->offset . "]");
         }
         return 'int32';
     }
