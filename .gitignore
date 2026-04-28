@@ -10,7 +10,8 @@ antlr-4.13.1-complete.jar
 *.bin
 
 #test
-.gol
+*.gol
+*.core
 
 # OS files
 .DS_Store

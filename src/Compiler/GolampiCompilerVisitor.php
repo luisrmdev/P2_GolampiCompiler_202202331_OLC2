@@ -164,6 +164,9 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
         $this->emit("mov x8, #64");
         $this->emit("svc #0");
         
+        $this->emit("ldp x29, x30, [sp], #48 // Epilogo print_int");
+        $this->emit("ret");
+        $this->emit("");
     }
 
     private function emitPrintStringRoutine()
