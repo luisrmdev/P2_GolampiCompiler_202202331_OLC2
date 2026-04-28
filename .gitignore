@@ -9,6 +9,9 @@ antlr-4.13.1-complete.jar
 *.o
 *.bin
 
+#test
+.gol
+
 # OS files
 .DS_Store
 Thumbs.db

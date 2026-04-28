@@ -78,7 +78,7 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
         $this->emit("svc #0");
         $this->emit("");           // Blank line
 
-        $this->emitPrintIntRoutine();
+        $this->emitPrintRoutines();
 
         // 2. Visit Top Level Declarations (Functions, Global Vars, Consts)
         if ($ctx->topDecl()) {
@@ -88,6 +88,13 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
         }
 
         return 'int32';
+    }
+
+    private function emitPrintRoutines()
+    {
+        $this->emitPrintIntRoutine();
+        $this->emitPrintStringRoutine();
+        $this->emitPrintBoolRoutine();
     }
 
     private function emitPrintIntRoutine()
@@ -157,7 +164,75 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
         $this->emit("mov x8, #64");
         $this->emit("svc #0");
         
-        $this->emit("ldp x29, x30, [sp], #48 // Epilogo print_int");
+    }
+
+    private function emitPrintStringRoutine()
+    {
+        // ARM64 Routine to print a string address in x0
+        $this->emitLabel("_print_string");
+        $this->emit("stp x29, x30, [sp, #-32]! // Prologo print_string");
+        $this->emit("str x19, [sp, #16] // Preserve x19");
+        $this->emit("mov x29, sp");
+        $this->emit("mov x19, x0 // x19 = buf address");
+
+        // Calculate length (strlen)
+        $this->emit("mov x1, x19");
+        $this->emitLabel(".L_strlen_loop");
+        $this->emit("ldrb w2, [x1], #1");
+        $this->emit("cbnz w2, .L_strlen_loop");
+        $this->emit("sub x2, x1, x19");
+        $this->emit("sub x2, x2, #1 // x2 has the length");
+
+        // sys_write (fd=1, buf=x19, len=x2)
+        $this->emit("mov x0, #1");
+        $this->emit("mov x1, x19");
+        $this->emit("mov x8, #64 // sys_write");
+        $this->emit("svc #0");
+
+        // Print newline
+        $this->emit("mov w1, #10");
+        $this->emit("strb w1, [sp, #31]");
+        $this->emit("mov x0, #1");
+        $this->emit("add x1, sp, #31");
+        $this->emit("mov x2, #1");
+        $this->emit("mov x8, #64");
+        $this->emit("svc #0");
+
+        $this->emit("ldr x19, [sp, #16] // Restore x19");
+        $this->emit("ldp x29, x30, [sp], #32");
+        $this->emit("ret");
+        $this->emit("");
+    }
+
+    private function emitPrintBoolRoutine()
+    {
+        $this->emitLabel("_print_bool");
+        $this->emit("stp x29, x30, [sp, #-16]!");
+        $this->emit("mov x29, sp");
+        
+        $labelFalse = $this->newLabel(".L_pbool_false");
+        $labelEnd = $this->newLabel(".L_pbool_end");
+        
+        $this->emit("cbz x0, $labelFalse");
+        
+        // Print "true"
+        $lTrue = $this->newLabel("S_true");
+        $this->emitData("$lTrue: .asciz \"true\"");
+        $this->emit("adrp x0, $lTrue");
+        $this->emit("add x0, x0, :lo12:$lTrue");
+        $this->emit("bl _print_string");
+        $this->emit("b $labelEnd");
+        
+        $this->emitLabel($labelFalse);
+        // Print "false"
+        $lFalse = $this->newLabel("S_false");
+        $this->emitData("$lFalse: .asciz \"false\"");
+        $this->emit("adrp x0, $lFalse");
+        $this->emit("add x0, x0, :lo12:$lFalse");
+        $this->emit("bl _print_string");
+        
+        $this->emitLabel($labelEnd);
+        $this->emit("ldp x29, x30, [sp], #16");
         $this->emit("ret");
         $this->emit("");
     }
@@ -299,6 +374,19 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
         return 'int32';
     }
 
+    public function visitConstDecl(\Context\ConstDeclContext $ctx)
+    {
+        $id = $ctx->ID()->getText();
+        $type = $ctx->type_()->getText();
+        $sym = $this->env->setVariable($id, $type, 8);
+        
+        $this->emit("sub sp, sp, #16 // Constante: $id");
+        $this->visit($ctx->expr());
+        $this->emit("str x0, [x29, #" . $sym->offset . "] // Init const $id");
+        
+        return $type;
+    }
+
     // Literals evaluation
     public function visitIntLit(\Context\IntLitContext $ctx)
     {
@@ -307,12 +395,38 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
         return 'int32';
     }
 
+    public function visitStringLit(\Context\StringLitContext $ctx)
+    {
+        $val = $ctx->getText();
+        $val = trim($val, '"');
+        $label = $this->newLabel("S");
+        $this->emitData("$label: .asciz \"$val\"");
+        
+        $this->emit("adrp x0, $label");
+        $this->emit("add x0, x0, :lo12:$label");
+        return 'string';
+    }
+
+    public function visitBoolLit(\Context\BoolLitContext $ctx)
+    {
+        $val = $ctx->getText() === 'true' ? '#1' : '#0';
+        $this->emit("mov x0, $val");
+        return 'bool';
+    }
+
+    public function visitNilLit(\Context\NilLitContext $ctx)
+    {
+        $this->emit("mov x0, #0 // nil");
+        return 'nil';
+    }
+
     public function visitIdentOperand(\Context\IdentOperandContext $ctx)
     {
         $varName = $ctx->getText();
         $sym = $this->env->getVariable($varName);
         if ($sym !== null) {
             $this->emit("ldr x0, [x29, #" . $sym->offset . "] // Cargar variable $varName");
+            return $sym->type;
         } else {
             // Global/Error
         }
@@ -353,7 +467,10 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
                         $this->emit("bl _print_string");
                     } elseif ($type === 'bool') {
                         $this->emit("bl _print_bool");
+                    } elseif ($type === 'int32' || $type === 'int') {
+                        $this->emit("bl _print_int");
                     } else {
+                        // Fallback or explicit string literal check
                         $this->emit("bl _print_int");
                     }
                 }
