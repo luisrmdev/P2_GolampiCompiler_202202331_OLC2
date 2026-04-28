@@ -1,0 +1,17 @@
+# ANTLR
+antlr-4.13.1-complete.jar
+
+# PHP dependencies
+/vendor/
+
+# Compiled files
+*.s
+*.o
+*.bin
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log

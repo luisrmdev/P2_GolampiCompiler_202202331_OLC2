@@ -1,0 +1,628 @@
+<?php
+
+namespace Compiler;
+
+require_once __DIR__ . '/../GolampiBaseVisitor.php';
+require_once __DIR__ . '/Environment.php';
+
+use ContenxtAliases; // Usually an alias map, we'll see if it's needed
+use GolampiBaseVisitor;
+
+class GolampiCompilerVisitor extends GolampiBaseVisitor
+{
+    private array $dataSection = []; // .data
+    private array $textSection = []; // .text
+    private int $labelCounter = 0;
+    private Environment $env;
+
+    // ARM64 Output buffer
+    private array $output = [];
+
+    public function __construct()
+    {
+        $this->env = new Environment(); // Global environment
+    }
+
+    public function newLabel(string $prefix = "L"): string
+    {
+        return $prefix . "_" . $this->labelCounter++;
+    }
+
+    public function emit(string $instruction): void
+    {
+        $this->textSection[] = "\t" . $instruction;
+    }
+
+    public function emitLabel(string $label): void
+    {
+        $this->textSection[] = $label . ":";
+    }
+
+    public function emitData(string $instruction): void
+    {
+        $this->dataSection[] = $instruction;
+    }
+
+    public function getOutput(): string
+    {
+        $out = "# Generado por Golampi Compiler\n\n";
+
+        // Output DATA section
+        if (!empty($this->dataSection)) {
+            $out .= ".section .data\n";
+            $out .= implode("\n", $this->dataSection) . "\n\n";
+        }
+
+        // Output TEXT section
+        $out .= ".section .text\n";
+        $out .= ".align 2\n";
+        $out .= ".global _start\n\n";
+        
+        // Output code
+        $out .= implode("\n", $this->textSection) . "\n";
+
+        return $out;
+    }
+
+    // =================================================================
+    // VISIT METHODS (AST TRANSLATION INTO ARM64)
+    // =================================================================
+
+    public function visitProgram(\Context\ProgramContext $ctx)
+    {
+        // 1. Emmit _start entry point
+        $this->emitLabel("_start");
+        $this->emit("bl main");    // Call main function
+        $this->emit("mov x0, #0"); // Exit code 0
+        $this->emit("mov x8, #93");// Exit syscall (93 is aarch64 native exit)
+        $this->emit("svc #0");
+        $this->emit("");           // Blank line
+
+        $this->emitPrintIntRoutine();
+
+        // 2. Visit Top Level Declarations (Functions, Global Vars, Consts)
+        if ($ctx->topDecl()) {
+            foreach ($ctx->topDecl() as $decl) {
+                $this->visit($decl);
+            }
+        }
+
+        return 'int32';
+    }
+
+    private function emitPrintIntRoutine()
+    {
+        // ARM64 Routine to print an integer
+        // Takes the integer in x0
+        // Using x0-x8. Preserves other registers if needed.
+        $this->emitLabel("_print_int");
+        $this->emit("stp x29, x30, [sp, #-48]! // Prologo print_int");
+        $this->emit("mov x29, sp");
+        
+        // Handling 0 explicitly
+        $this->emit("cbnz x0, .L_print_int_nonzero");
+        $this->emit("mov w1, #'0'");
+        $this->emit("strb w1, [sp, #31]"); // sp+31 is top of our small string buffer
+        $this->emit("mov x1, sp");
+        $this->emit("add x1, x1, #31");
+        $this->emit("mov x2, #1");
+        $this->emit("b .L_print_int_do_sys");
+        
+        $this->emitLabel(".L_print_int_nonzero");
+        // Is negative?
+        $this->emit("mov x10, #0 // x10 is sign flag");
+        $this->emit("cmp x0, #0");
+        $this->emit("b.ge .L_print_int_pos");
+        $this->emit("mov x10, #1");
+        $this->emit("neg x0, x0"); // make positive
+        
+        $this->emitLabel(".L_print_int_pos");
+        $this->emit("mov x1, sp");
+        $this->emit("add x1, x1, #32 // x1 points to end of buffer");
+        $this->emit("mov x2, #10 // divisor");
+        
+        $this->emitLabel(".L_print_int_loop");
+        $this->emit("udiv x3, x0, x2");
+        $this->emit("msub x4, x3, x2, x0"); // x4 = x0 % 10
+        $this->emit("add x4, x4, #'0'");
+        $this->emit("sub x1, x1, #1");
+        $this->emit("strb w4, [x1]");
+        $this->emit("mov x0, x3");
+        $this->emit("cbnz x0, .L_print_int_loop");
+        
+        // Apply sign
+        $this->emit("cbz x10, .L_print_int_calc_len");
+        $this->emit("sub x1, x1, #1");
+        $this->emit("mov w4, #'-'");
+        $this->emit("strb w4, [x1]");
+        
+        $this->emitLabel(".L_print_int_calc_len");
+        $this->emit("mov x2, sp");
+        $this->emit("add x2, x2, #32");
+        $this->emit("sub x2, x2, x1 // x2 has the length");
+        
+        $this->emitLabel(".L_print_int_do_sys");
+        // sys_write (fd=1, buf=x1, len=x2)
+        $this->emit("mov x0, #1");
+        $this->emit("mov x8, #64 // sys_write");
+        $this->emit("svc #0");
+        
+        // Print newline
+        $this->emit("mov w1, #10");
+        $this->emit("strb w1, [sp, #32]");
+        $this->emit("mov x0, #1");
+        $this->emit("mov x1, sp");
+        $this->emit("add x1, x1, #32");
+        $this->emit("mov x2, #1");
+        $this->emit("mov x8, #64");
+        $this->emit("svc #0");
+        
+        $this->emit("ldp x29, x30, [sp], #48 // Epilogo print_int");
+        $this->emit("ret");
+        $this->emit("");
+    }
+
+    public function visitFuncDecl(\Context\FuncDeclContext $ctx)
+    {
+        $funcName = $ctx->ID()->getText();
+        
+        $this->emitLabel($funcName);
+
+        // PROLOGUE
+        $this->emit("stp x29, x30, [sp, #-16]! // Prologo $funcName");
+        $this->emit("mov x29, sp");
+        
+        // Push a new scope
+        $oldEnv = $this->env;
+        $this->env = new Environment($oldEnv);
+
+        // Param mapping
+        // x0, x1.. x7 -> offset local variables
+        if ($ctx->paramList()) {
+            foreach ($ctx->paramList()->param() as $i => $paramNode) {
+                if ($i > 7) break; // Limit simple to 8 parameters for ARM64 conv
+                $pName = $paramNode->ID()->getText();
+                $pType = $paramNode->type_()->getText();
+                $sym = $this->env->setVariable($pName, $pType, 8);
+                $this->emit("sub sp, sp, #16 // Reserva parametro: $pName");
+                $this->emit("str x$i, [x29, #" . $sym->offset . "]");
+            }
+        }
+
+        // 3. Visit Body
+        if ($ctx->block()) {
+            $this->visit($ctx->block());
+        }
+
+        $this->emitLabel(".L_func_end_" . $funcName);
+        // EPILOGUE 
+        $this->emit("mov sp, x29 // Epilogo $funcName");
+        $this->emit("ldp x29, x30, [sp], #16");
+        $this->emit("ret");
+        $this->emit("");
+
+        // Restore scope
+        $this->env = $oldEnv;
+
+        return 'int32';
+    }
+
+    public function visitStmtReturn(\Context\StmtReturnContext $ctx)
+    {
+        $this->visit($ctx->returnStmt());
+        return 'int32';
+    }
+
+    public function visitReturnWithValue(\Context\ReturnWithValueContext $ctx)
+    {
+        // Simple case: evaluate expression 0 and put it in x0
+        if ($ctx->exprList() && $ctx->exprList()->expr(0)) {
+            $this->visit($ctx->exprList()->expr(0));
+            // Multi-return could be x0, x1, x2..
+            $total = count($ctx->exprList()->expr());
+            for ($i = 1; $i < $total; $i++) {
+                $this->emit("stp x0, xzr, [sp, #-16]!"); // Save current
+                $this->visit($ctx->exprList()->expr($i));
+                $this->emit("mov x$i, x0");
+                // Pop the rest but this requires a more complex structure, keeping simple for ret 1 for now.
+            }
+        }
+        
+        // Find current function ending to jump to
+        // Because of the strict bottom up, we will just emit the epilogue right here for now, 
+        // or since we know it's a ret:
+        $this->emit("mov sp, x29 // Return epilogue shortcut");
+        $this->emit("ldp x29, x30, [sp], #16");
+        $this->emit("ret");
+        
+        return 'int32';
+    }
+
+    public function visitReturnVoid(\Context\ReturnVoidContext $ctx)
+    {
+        $this->emit("mov sp, x29 // Void return epilogue shortcut");
+        $this->emit("ldp x29, x30, [sp], #16");
+        $this->emit("ret");
+        return 'int32';
+    }
+
+    public function visitCallExpr(\Context\CallExprContext $ctx)
+    {
+        $funcName = $ctx->primaryExpr()->getText();
+        
+        $exprs = [];
+        if ($ctx->exprList()) {
+            $exprs = $ctx->exprList()->expr();
+        }
+
+        // PUSH ALL ARGS TO STACK
+        foreach ($exprs as $i => $expr) {
+            $type = $this->visit($expr); var_dump("DEBUG TYPE: " . $type);
+            $this->emit("stp x0, xzr, [sp, #-16]! // Push arg $i");
+        }
+        
+        // POP ALL ARGS INTO REGISTERS x0-x7 IN ORDER
+        // (Iterate backwards since stack is LIFO)
+        $total = count($exprs);
+        for ($i = $total - 1; $i >= 0; $i--) {
+             $this->emit("ldp x$i, xzr, [sp], #16 // Pop arg $i");
+        }
+        
+        $this->emit("bl " . $funcName . " // call");
+        return $this->functions[$funcName] ?? 'int32'; // returned in x0
+    }
+
+    public function visitVarDecl(\Context\VarDeclContext $ctx)
+    {
+        $idList = $ctx->idList()->ID();
+        $type = $ctx->type_()->getText(); 
+        $hasAssign = $ctx->ASSIGN() !== null;
+
+        foreach ($idList as $i => $idNode) {
+            $varName = $idNode->getText();
+            $sym = $this->env->setVariable($varName, $type, 8);
+
+            // Reserve the space on the stack dynamically. Keeping it simple: 16 bytes for padding
+            $this->emit("sub sp, sp, #16 // Reservar espacio para variable: $varName");
+
+            if ($hasAssign && $ctx->exprList() && $ctx->exprList()->expr($i)) {
+                $this->visit($ctx->exprList()->expr($i));
+                // x0 -> Evaluate right side
+                // str x0, [x29, offset] -> Save it to the variable's offset
+                $this->emit("str x0, [x29, #" . $sym->offset . "] // Asignar a $varName");
+            } else {
+                $this->emit("mov x0, #0");
+                $this->emit("str x0, [x29, #" . $sym->offset . "] // Init $varName a 0");
+            }
+        }
+
+        return 'int32';
+    }
+
+    // Literals evaluation
+    public function visitIntLit(\Context\IntLitContext $ctx)
+    {
+        $val = $ctx->getText();
+        $this->emit("mov x0, #$val // Cargar literal $val");
+        return 'int32';
+    }
+
+    public function visitIdentOperand(\Context\IdentOperandContext $ctx)
+    {
+        $varName = $ctx->getText();
+        $sym = $this->env->getVariable($varName);
+        if ($sym !== null) {
+            $this->emit("ldr x0, [x29, #" . $sym->offset . "] // Cargar variable $varName");
+        } else {
+            // Global/Error
+        }
+        return 'int32';
+    }
+
+    // Operations 
+    public function visitAdditiveExpr(\Context\AdditiveExprContext $ctx)
+    {
+        $this->visit($ctx->expr(0));
+        // Use stack to preserve x0 between calls
+        $this->emit("stp x0, xzr, [sp, #-16]! // Save left operand");
+
+        $this->visit($ctx->expr(1));
+        // Recover left into x1
+        $this->emit("ldp x1, xzr, [sp], #16 // Pop left operand");
+
+        $op = $ctx->op->getText();
+        if ($op === '+') {
+            $this->emit("add x0, x1, x0 // x0 = x1 + x0");
+        } elseif ($op === '-') {
+            $this->emit("sub x0, x1, x0 // x0 = x1 - x0");
+        }
+
+        return 'int32';
+    }
+
+    public function visitMethodCallExpr(\Context\MethodCallExprContext $ctx)
+    {
+        $left = $ctx->primaryExpr()->getText();
+        $method = $ctx->ID()->getText();
+        
+        if ($left === 'fmt' && $method === 'Println') {
+            if ($ctx->exprList()) {
+                foreach ($ctx->exprList()->expr() as $expr) {
+                    $type = $this->visit($expr); var_dump("DEBUG TYPE: " . $type);
+                    if ($type === 'string') {
+                        $this->emit("bl _print_string");
+                    } elseif ($type === 'bool') {
+                        $this->emit("bl _print_bool");
+                    } else {
+                        $this->emit("bl _print_int");
+                    }
+                }
+            }
+        }
+        return 'int32';
+    }
+
+    public function visitPrimaryExprRule(\Context\PrimaryExprRuleContext $ctx) {
+        return $this->visit($ctx->primaryExpr());
+    }
+
+    public function visitOperandExpr(\Context\OperandExprContext $ctx) {
+        return $this->visit($ctx->operand());
+    }
+
+    public function visitLiteralOperand(\Context\LiteralOperandContext $ctx) {
+        return $this->visit($ctx->literal());
+    }
+
+    // =================================================================
+    // BLOCK B: CONTROL FLOW, RELATIONAL & LOGICAL OPS
+    // =================================================================
+
+    public function visitAssignStmt(\Context\AssignStmtContext $ctx)
+    {
+        // Simplification for standard assignment x = expr
+        // Assuming 1 lvalue, 1 expr
+        $varName = $ctx->lvalueList()->getText();
+        $sym = $this->env->getVariable($varName);
+        
+        if ($sym !== null) {
+            $this->visit($ctx->exprList()->expr(0));
+            $this->emit("str x0, [x29, #" . $sym->offset . "] // assign $varName");
+        }
+        return 'int32';
+    }
+
+    public function visitRelationalExpr(\Context\RelationalExprContext $ctx)
+    {
+        $this->visit($ctx->expr(0));
+        $this->emit("stp x0, xzr, [sp, #-16]! // Save left");
+        $this->visit($ctx->expr(1));
+        $this->emit("ldp x1, xzr, [sp], #16 // Pop left to x1");
+        
+        $op = $ctx->op->getText();
+        $this->emit("cmp x1, x0"); // Compare Left with Right
+        if ($op === '==') $this->emit("cset x0, eq");
+        elseif ($op === '!=') $this->emit("cset x0, ne");
+        elseif ($op === '<') $this->emit("cset x0, lt");
+        elseif ($op === '<=') $this->emit("cset x0, le");
+        elseif ($op === '>') $this->emit("cset x0, gt");
+        elseif ($op === '>=') $this->emit("cset x0, ge");
+        
+        return 'int32';
+    }
+
+    public function visitOrExpr(\Context\OrExprContext $ctx)
+    {
+        $labelTrue = $this->newLabel(".L_or_true");
+        $labelEnd = $this->newLabel(".L_or_end");
+
+        $this->visit($ctx->expr(0));
+        $this->emit("cbnz x0, " . $labelTrue . " // Short circuit OR");
+        
+        $this->visit($ctx->expr(1));
+        $this->emit("cbnz x0, " . $labelTrue);
+        
+        $this->emit("mov x0, #0");
+        $this->emit("b " . $labelEnd);
+        
+        $this->emitLabel($labelTrue);
+        $this->emit("mov x0, #1");
+        
+        $this->emitLabel($labelEnd);
+        return 'int32';
+    }
+
+    public function visitAndExpr(\Context\AndExprContext $ctx)
+    {
+        $labelFalse = $this->newLabel(".L_and_false");
+        $labelEnd = $this->newLabel(".L_and_end");
+
+        $this->visit($ctx->expr(0));
+        $this->emit("cbz x0, " . $labelFalse . " // Short circuit AND");
+        
+        $this->visit($ctx->expr(1));
+        $this->emit("cbz x0, " . $labelFalse);
+        
+        $this->emit("mov x0, #1");
+        $this->emit("b " . $labelEnd);
+        
+        $this->emitLabel($labelFalse);
+        $this->emit("mov x0, #0");
+        
+        $this->emitLabel($labelEnd);
+        return 'int32';
+    }
+
+    public function visitIfStmt(\Context\IfStmtContext $ctx)
+    {
+        $labelElse = $this->newLabel(".L_else");
+        $labelEnd = $this->newLabel(".L_endif");
+
+        $this->visit($ctx->expr());
+        $this->emit("cbz x0, " . $labelElse);
+
+        // block(0) is the "then" block
+        $this->visit($ctx->block(0));
+        $this->emit("b " . $labelEnd);
+
+        $this->emitLabel($labelElse);
+        if ($ctx->ELSE()) {
+            if ($ctx->ifStmt()) {
+                $this->visit($ctx->ifStmt());
+            } elseif ($ctx->block(1)) {
+                $this->visit($ctx->block(1));
+            }
+        }
+        
+        $this->emitLabel($labelEnd);
+        return 'int32';
+    }
+
+    private array $loopStack = [];
+
+    public function visitForWhile(\Context\ForWhileContext $ctx)
+    {
+        $labelStart = $this->newLabel(".L_for_start");
+        $labelEnd = $this->newLabel(".L_for_end");
+        
+        $this->loopStack[] = [$labelStart, $labelEnd];
+
+        $this->emitLabel($labelStart);
+        $this->visit($ctx->expr());
+        $this->emit("cbz x0, " . $labelEnd);
+        
+        $this->visit($ctx->block());
+        
+        $this->emit("b " . $labelStart);
+        $this->emitLabel($labelEnd);
+        
+        array_pop($this->loopStack);
+        return 'int32';
+    }
+
+    public function visitStmtBreak(\Context\StmtBreakContext $ctx)
+    {
+        if (!empty($this->loopStack)) {
+            $labels = end($this->loopStack);
+            $this->emit("b " . $labels[1] . " // break");
+        }
+        return 'int32';
+    }
+
+    public function visitStmtContinue(\Context\StmtContinueContext $ctx)
+    {
+        if (!empty($this->loopStack)) {
+            $labels = end($this->loopStack);
+            // For simple While logic, continue jumps to start
+            $this->emit("b " . $labels[0] . " // continue");
+        }
+        return 'int32';
+    }
+
+    public function visitForClassic(\Context\ForClassicContext $ctx)
+    {
+        $clause = $ctx->forClause();
+        
+        $oldEnv = $this->env;
+        $this->env = new Environment($oldEnv);
+
+        if ($clause->forInit()) {
+            $this->visit($clause->forInit());
+        }
+
+        $labelStart = $this->newLabel(".L_for_start");
+        $labelCont  = $this->newLabel(".L_for_cont");
+        $labelEnd   = $this->newLabel(".L_for_end");
+
+        $this->loopStack[] = [$labelCont, $labelEnd];
+
+        $this->emitLabel($labelStart);
+        if ($clause->expr()) {
+            $this->visit($clause->expr());
+            $this->emit("cbz x0, " . $labelEnd);
+        }
+        
+        $this->visit($ctx->block());
+
+        $this->emitLabel($labelCont);
+        if ($clause->forPost()) {
+            $this->visit($clause->forPost());
+        }
+        $this->emit("b " . $labelStart);
+
+        $this->emitLabel($labelEnd);
+
+        array_pop($this->loopStack);
+        $this->env = $oldEnv; 
+
+        return 'int32';
+    }
+
+    public function visitForInfinite(\Context\ForInfiniteContext $ctx)
+    {
+        $labelStart = $this->newLabel(".L_for_start");
+        $labelEnd = $this->newLabel(".L_for_end");
+
+        $this->loopStack[] = [$labelStart, $labelEnd];
+        $this->emitLabel($labelStart);
+        
+        $this->visit($ctx->block());
+
+        $this->emit("b " . $labelStart);
+        $this->emitLabel($labelEnd);
+
+        array_pop($this->loopStack);
+        return 'int32';
+    }
+
+    public function visitStmtShortVarDecl(\Context\StmtShortVarDeclContext $ctx)
+    {
+        $this->visit($ctx->shortVarDecl());
+        return 'int32';
+    }
+
+    public function visitShortVarDecl(\Context\ShortVarDeclContext $ctx)
+    {
+        $idList = $ctx->idList()->ID();
+        foreach ($idList as $i => $idNode) {
+            $varName = $idNode->getText();
+            $sym = $this->env->setVariable($varName, 'int32', 8); 
+            $this->emit("sub sp, sp, #16 // var $varName :=");
+            if ($ctx->exprList() && $ctx->exprList()->expr($i)) {
+                $this->visit($ctx->exprList()->expr($i));
+                $this->emit("str x0, [x29, #" . $sym->offset . "]");
+            }
+        }
+        return 'int32';
+    }
+
+    public function visitStmtIncDec(\Context\StmtIncDecContext $ctx)
+    {
+        $this->visit($ctx->incDecStmt());
+        return 'int32';
+    }
+
+    public function visitIncDecStmt(\Context\IncDecStmtContext $ctx)
+    {
+        $varName = $ctx->lvalue()->getText();
+        $sym = $this->env->getVariable($varName);
+        if ($sym !== null) {
+            $this->emit("ldr x0, [x29, #" . $sym->offset . "]");
+            if ($ctx->op->getText() === '++') {
+                $this->emit("add x0, x0, #1 // ++");
+            } else {
+                $this->emit("sub x0, x0, #1 // --");
+            }
+            $this->emit("str x0, [x29, #" . $sym->offset . "]");
+        }
+        return 'int32';
+    }
+    
+    // Fallback delegators
+    public function visitForInitShort(\Context\ForInitShortContext $ctx) { $this->visit($ctx->shortVarDecl()); return 'int32'; }
+    public function visitForInitAssign(\Context\ForInitAssignContext $ctx) { $this->visit($ctx->assignStmt()); return 'int32'; }
+    public function visitForPostIncDec(\Context\ForPostIncDecContext $ctx) { $this->visit($ctx->incDecStmt()); return 'int32'; }
+    public function visitForPostAssign(\Context\ForPostAssignContext $ctx) { $this->visit($ctx->assignStmt()); return 'int32'; }
+
+    // TODO: Implement more visitors for nodes in BLOCK A, B, C...
+}

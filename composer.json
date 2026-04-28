@@ -1,0 +1,21 @@
+{
+  "name": "luisrmdev/golampi-compiler",
+  "require": {
+    "antlr/antlr4-php-runtime": "^0.9.1"
+  },
+  "autoload": {
+    "psr-4": {
+      "Compiler\\": "src/Compiler/",
+      "Context\\": "src/"
+    },
+    "classmap": [
+      "src/"
+    ]
+  },
+  "authors": [
+    {
+      "name": "Luis",
+      "email": "luisrmdev@gmail.com"
+    }
+  ]
+}

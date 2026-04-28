@@ -1,0 +1,6 @@
+func main() {
+    var x int32 = 10
+    var y int32 = 20
+    var z int32 = x + y + 12
+    fmt.Println(z)
+}

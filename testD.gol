@@ -1,0 +1,10 @@
+func main() {
+    const MY_CONST string = "Hola, Constantes y Strings"
+    const MY_BOOL bool = false
+    
+    fmt.Println(MY_CONST)
+    fmt.Println("Esto es un Bool en true:")
+    fmt.Println(true)
+    fmt.Println("Esto es la const bool en false:")
+    fmt.Println(MY_BOOL)
+}

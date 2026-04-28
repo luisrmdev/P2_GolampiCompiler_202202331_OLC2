@@ -1,0 +1,56 @@
+<?php
+
+namespace Compiler;
+
+class Environment
+{
+    private ?Environment $parent;
+    /** @var array<string, Symbol> */
+    private array $variables = [];
+    private int $currentOffset = 0; // Current negative offset for this frame pointer
+
+    public function __construct(?Environment $parent = null)
+    {
+        $this->parent = $parent;
+        // If we are descending into a block not bound to a new function,
+        // we might inherit the frame base from parent. For a compiler, it's safer
+        // to manage offsets per FUNCTION frame. We'll track it from the top-level
+        // of a function environment.
+        $this->currentOffset = $parent ? $parent->getCurrentOffset() : 0;
+    }
+
+    public function setVariable(string $name, string $type, int $size): Symbol
+    {
+        // Align to 8 bytes in stack typical for AArch64 simple implementation
+        $this->currentOffset -= 8; 
+        
+        $sym = new Symbol($name, $type, $size, $this->currentOffset);
+        $this->variables[$name] = $sym;
+        return $sym;
+    }
+
+    public function getVariable(string $name): ?Symbol
+    {
+        if (array_key_exists($name, $this->variables)) {
+            return $this->variables[$name];
+        }
+
+        if ($this->parent !== null) {
+            return $this->parent->getVariable($name);
+        }
+
+        return null;
+    }
+
+    public function getCurrentOffset(): int
+    {
+        return $this->currentOffset;
+    }
+
+    public function getLocalFrameSize(): int
+    {
+        // Total bytes used in this environment strictly, often we round to 16-byte boundaries (AArch64 stack req):
+        $used = abs($this->currentOffset);
+        return ceil($used / 16) * 16;
+    }
+}
