@@ -1,17 +1,20 @@
 # ANTLR
 antlr-4.13.1-complete.jar
+src/*.interp
+src/*.tokens
 
 # PHP dependencies
 /vendor/
 
-# Compiled files
+# Compiled files & core dumps
 *.s
 *.o
 *.bin
-
-#test
-*.gol
 *.core
+
+# Test files & scripts
+*.gol
+patch_fix.php
 
 # OS files
 .DS_Store
