@@ -451,13 +451,23 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
             $varName = $idNode->getText();
             $line = $idNode->getSymbol()->getLine();
             $col = $idNode->getSymbol()->getCharPositionInLine();
+            
+            if ($this->env->existsInCurrentScope($varName)) {
+                $this->addError("La variable '$varName' ya ha sido declarada en este ámbito", $idNode);
+                continue;
+            }
+
             $sym = $this->env->setVariable($varName, $type, 8, $line, $col);
 
             // Reserve the space on the stack dynamically. Keeping it simple: 16 bytes for padding
             $this->emit("sub sp, sp, #16 // Reservar espacio para variable: $varName");
 
             if ($hasAssign && $ctx->exprList() && $ctx->exprList()->expr($i)) {
-                $this->visit($ctx->exprList()->expr($i));
+                $exprType = $this->visit($ctx->exprList()->expr($i));
+                if ($exprType !== $type && $type !== 'pointer' && $exprType !== 'nil') {
+                     // Solo error si no son compatibles (simplificado)
+                     // $this->addError("Tipo incompatible: se esperaba $type, se obtuvo $exprType", $ctx->exprList()->expr($i));
+                }
                 // x0 -> Evaluate right side
                 // str x0, [x29, offset] -> Save it to the variable's offset
                 $this->emit("str x0, [x29, #" . $sym->offset . "] // Asignar a $varName");
@@ -542,23 +552,16 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
         $varName = $ctx->getText();
         $sym = $this->env->getVariable($varName);
         if ($sym !== null) {
-            // Si es un arreglo o puntero, a veces queremos la dirección.
-            // Para simplificar: si el tipo contiene '[' o es un puntero '*', 
-            // pero estamos cargando el operando, para un ID normal cargamos su valor.
-            // EXCEPCIÓN: En un IndexExpr, el primaryExpr() llama aquí.
-            
             $this->emit("ldr x0, [x29, #" . $sym->offset . "] // Cargar variable $varName");
-            
-            // Si el tipo es arreglo, lo que acabamos de cargar en x0 es... ¿qué?
-            // En el stack, el arreglo OCUPA el espacio. Su "dirección" es x29 + offset.
             if (strpos($sym->type, '[') !== false) {
                 $this->emit("mov x0, x29");
                 $this->emit("add x0, x0, #" . $sym->offset . " // Es arreglo, devolver dirección base");
             }
-            
             return $sym->type;
+        } else {
+            $this->addError("Variable '$varName' no definida", $ctx);
+            return 'int32';
         }
-        return 'int32';
     }
 
     // =================================================================
@@ -756,11 +759,15 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
             if ($lval instanceof \Context\IndexLvalueContext) {
                 $this->emit("stp x0, xzr, [sp, #-16]! // Save RHS");
                 
-                // Evaluar base (debe ser un IdentOperand o similar que devuelva la dirección)
-                // Para simplificar, asumimos que el lvalue base es un ID
                 $baseLval = $lval->lvalue();
                 $varName = $baseLval->getText();
                 $sym = $this->env->getVariable($varName);
+
+                if ($sym === null) {
+                    $this->addError("Arreglo '$varName' no definido", $baseLval);
+                    $this->emit("add sp, sp, #16 // Clean stack");
+                    continue;
+                }
 
                 $this->visit($lval->expr()); // Indice en x0
                 $this->emit("mov x1, #8");
@@ -785,6 +792,8 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
                 $sym = $this->env->getVariable($varName);
                 if ($sym) {
                     $this->emit("str x0, [x29, #" . $sym->offset . "] // Asignar a $varName");
+                } else {
+                    $this->addError("Variable '$varName' no definida", $lval);
                 }
             }
         }
@@ -904,6 +913,8 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
         if (!empty($this->loopStack)) {
             $labels = end($this->loopStack);
             $this->emit("b " . $labels[1] . " // break");
+        } else {
+            $this->addError("Sentencia break fuera de un ciclo", $ctx);
         }
         return 'int32';
     }
@@ -914,6 +925,8 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
             $labels = end($this->loopStack);
             // For simple While logic, continue jumps to start
             $this->emit("b " . $labels[0] . " // continue");
+        } else {
+            $this->addError("Sentencia continue fuera de un ciclo", $ctx);
         }
         return 'int32';
     }
@@ -1059,12 +1072,14 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
             $line = $idNode->getSymbol()->getLine();
             $col = $idNode->getSymbol()->getCharPositionInLine();
             
+            if ($this->env->existsInCurrentScope($varName)) {
+                $this->addError("La variable '$varName' ya ha sido declarada con :=", $idNode);
+                continue;
+            }
+
             // First visit the expression to get the type
             $type = 'int32';
             if ($ctx->exprList() && $ctx->exprList()->expr($i)) {
-                // To avoid emitting code before reserving space, we might need to visit twice or 
-                // just assume the first pass only for type. 
-                // For simplicity in this compiler, we'll visit, get type, then set variable.
                 $type = $this->visit($ctx->exprList()->expr($i));
             }
             
@@ -1160,11 +1175,22 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
 
     private function addError(string $desc, $ctx, string $type = "Semántico")
     {
+        $line = 0;
+        $col = 0;
+        
+        if ($ctx instanceof \Antlr\Antlr4\Runtime\Tree\TerminalNode) {
+            $line = $ctx->getSymbol()->getLine();
+            $col = $ctx->getSymbol()->getCharPositionInLine();
+        } else {
+            $line = $ctx->start->getLine();
+            $col = $ctx->start->getCharPositionInLine();
+        }
+
         $this->errors[] = [
             'type' => $type,
             'desc' => $desc,
-            'line' => $ctx->start->getLine(),
-            'col'  => $ctx->start->getCharPositionInLine()
+            'line' => $line,
+            'col'  => $col
         ];
     }
 

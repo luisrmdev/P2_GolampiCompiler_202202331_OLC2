@@ -36,6 +36,11 @@ class Environment
         return $this->scopeName;
     }
 
+    public function existsInCurrentScope(string $name): bool
+    {
+        return array_key_exists($name, $this->variables);
+    }
+
     public function getVariable(string $name): ?Symbol
     {
         if (array_key_exists($name, $this->variables)) {
