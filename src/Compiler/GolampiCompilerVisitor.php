@@ -436,6 +436,73 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
         return 'int32';
     }
 
+    // =================================================================
+    // FASE 1: EXTRA OPERATORS
+    // =================================================================
+
+    public function visitUnaryMinus(\Context\UnaryMinusContext $ctx) {
+        $type = $this->visit($ctx->expr());
+        $this->emit("neg x0, x0 // -x0");
+        return $type;
+    }
+
+    public function visitUnaryNot(\Context\UnaryNotContext $ctx) {
+        $this->visit($ctx->expr());
+        $this->emit("cmp x0, #0");
+        $this->emit("cset x0, eq // !expr -> 1 if eq 0");
+        return 'bool';
+    }
+
+    public function visitMultiplicativeExpr(\Context\MultiplicativeExprContext $ctx) {
+        $this->visit($ctx->expr(0));
+        $this->emit("stp x0, xzr, [sp, #-16]! // Save left operand");
+
+        $this->visit($ctx->expr(1));
+        $this->emit("ldp x1, xzr, [sp], #16 // Pop left operand into x1");
+
+        $op = $ctx->op->getText();
+        if ($op === '*') {
+            $this->emit("mul x0, x1, x0 // x1 * x0");
+        } elseif ($op === '/') {
+            $this->emit("sdiv x0, x1, x0 // x1 / x0");
+        } elseif ($op === '%') {
+            $this->emit("sdiv x2, x1, x0");
+            $this->emit("msub x0, x2, x0, x1 // x1 % x0");
+        }
+        return 'int32';
+    }
+
+    public function visitStmtAugAssign(\Context\StmtAugAssignContext $ctx) {
+        return $this->visit($ctx->augAssignStmt());
+    }
+
+    public function visitForPostAugAssign(\Context\ForPostAugAssignContext $ctx) {
+        return $this->visit($ctx->augAssignStmt());
+    }
+
+    public function visitAugAssignStmt(\Context\AugAssignStmtContext $ctx) {
+        $varName = $ctx->lvalue()->getText();
+        $sym = $this->env->getVariable($varName);
+        if ($sym !== null) {
+            $this->visit($ctx->expr());
+            $this->emit("ldr x1, [x29, #" . $sym->offset . "] // Load LHS ($varName)");
+            
+            $op = $ctx->op->getText();
+            if ($op === '+=') {
+                $this->emit("add x0, x1, x0");
+            } elseif ($op === '-=') {
+                $this->emit("sub x0, x1, x0");
+            } elseif ($op === '*=') {
+                $this->emit("mul x0, x1, x0");
+            } elseif ($op === '/=') {
+                $this->emit("sdiv x0, x1, x0");
+            }
+            
+            $this->emit("str x0, [x29, #" . $sym->offset . "]");
+        }
+        return 'int32';
+    }
+
     // Operations 
     public function visitAdditiveExpr(\Context\AdditiveExprContext $ctx)
     {
@@ -500,14 +567,59 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
 
     public function visitAssignStmt(\Context\AssignStmtContext $ctx)
     {
-        // Simplification for standard assignment x = expr
-        // Assuming 1 lvalue, 1 expr
-        $varName = $ctx->lvalueList()->getText();
-        $sym = $this->env->getVariable($varName);
+        $lvalueList = $ctx->lvalueList();
+        $exprList = $ctx->exprList();
         
-        if ($sym !== null) {
-            $this->visit($ctx->exprList()->expr(0));
-            $this->emit("str x0, [x29, #" . $sym->offset . "] // assign $varName");
+        if (!$lvalueList) return 'int32';
+        
+        $lvalues = $lvalueList->lvalue();
+        $exprs = $exprList ? $exprList->expr() : [];
+
+        foreach ($lvalues as $i => $lval) {
+            $expr = $exprs[$i] ?? $exprs[0];
+            $this->visit($expr); // Eval right side, result in x0
+
+            if ($lval->LBRACK() !== null) {
+                // array assignment a[expr]
+                $this->emit("stp x0, xzr, [sp, #-16]! // Save RHS");
+                
+                $baseText = preg_replace('/\[.*$/', '', $lval->getText());
+                $sym = $this->env->getVariable($baseText);
+                
+                $this->visit($lval->expr()); // index in x0
+                
+                $this->emit("mov x1, #8");
+                $this->emit("mul x0, x0, x1 // index * 8");
+                
+                $this->emit("mov x1, x29");
+                if ($sym && $sym->offset < 0) {
+                    $this->emit("sub x1, x1, #" . abs($sym->offset));
+                } else if ($sym) {
+                    $this->emit("add x1, x1, #" . $sym->offset);
+                }
+                $this->emit("add x1, x1, x0 // x1 = base + index*8");
+                
+                $this->emit("ldp x0, xzr, [sp], #16 // Pop RHS");
+                $this->emit("str x0, [x1] // Asignar a arreglo");
+
+            } elseif ($lval->STAR() !== null) {
+                // pointer deref assignment *p = 5
+                $this->emit("stp x0, xzr, [sp, #-16]! // Guardar RHS");
+                $baseText = preg_replace('/^\*/', '', $lval->getText());
+                $sym = $this->env->getVariable($baseText);
+                
+                if ($sym) {
+                    $this->emit("ldr x1, [x29, #" . $sym->offset . "] // Get pointer address");
+                    $this->emit("ldp x0, xzr, [sp], #16 // Pop RHS into x0");
+                    $this->emit("str x0, [x1] // Asignar a dir de puntero");
+                }
+            } else {
+                $varName = $lval->getText();
+                $sym = $this->env->getVariable($varName);
+                if ($sym !== null) {
+                    $this->emit("str x0, [x29, #" . $sym->offset . "] // assign $varName");
+                }
+            }
         }
         return 'int32';
     }
