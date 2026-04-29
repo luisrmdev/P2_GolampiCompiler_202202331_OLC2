@@ -15,7 +15,7 @@ file_put_contents($tmpFile, $code);
 
 // Ejecutar compile.php y capturar salida
 // Redirigimos stderr a stdout para capturar errores de PHP/ANTLR
-$cmd = "php compile.php $tmpFile 2>&1";
+$cmd = "php ../compile.php $tmpFile 2>&1";
 $output = shell_exec($cmd);
 
 // Leer los archivos generados
