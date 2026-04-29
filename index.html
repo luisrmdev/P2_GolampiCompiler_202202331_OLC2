@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Golampi Compiler IDE</title>
+    <title>Golampi Compiler - 202202331</title>
     <link
         href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500&family=Inter:wght@300;400;600&display=swap"
         rel="stylesheet">
@@ -235,7 +235,7 @@
 
 <body>
     <header>
-        <h1>Golampi Compiler <span style="font-weight: 300; font-size: 0.8rem; opacity: 0.6">v2.0 ARM64</span></h1>
+        <h1>Golampi Compiler <span style="font-weight: 300; font-size: 0.8rem; opacity: 0.6"></span></h1>
         <div class="actions">
             <input type="file" id="file-input" style="display: none" accept=".go,.gol,text/*">
             <button class="btn-secondary" onclick="document.getElementById('file-input').click()">
@@ -278,7 +278,14 @@
         <div class="editor-container">
             <div class="panel-header">
                 <div style="display: flex; align-items: center; gap: 0.5rem">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                        <polyline points="14 2 14 8 20 8"></polyline>
+                        <line x1="16" y1="13" x2="8" y2="13"></line>
+                        <line x1="16" y1="17" x2="8" y2="17"></line>
+                        <polyline points="10 9 9 9 8 9"></polyline>
+                    </svg>
                     EDITOR (GOLAMPI SOURCE)
                 </div>
                 <span id="editor-status" style="font-weight: 400; opacity: 0.7">Listo</span>
@@ -294,7 +301,11 @@
             <div class="asm-container">
                 <div class="panel-header">
                     <div style="display: flex; align-items: center; gap: 0.5rem">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg>
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                            stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <polyline points="16 18 22 12 16 6"></polyline>
+                            <polyline points="8 6 2 12 8 18"></polyline>
+                        </svg>
                         ENSAMBLADOR ARM64 (AArch64)
                     </div>
                 </div>
@@ -304,12 +315,23 @@
             <div class="exec-container">
                 <div class="panel-header">
                     <div style="display: flex; align-items: center; gap: 0.5rem">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"></rect><line x1="7" y1="2" x2="7" y2="22"></line><line x1="17" y1="2" x2="17" y2="22"></line><line x1="2" y1="12" x2="22" y2="12"></line><line x1="2" y1="7" x2="7" y2="7"></line><line x1="2" y1="17" x2="7" y2="17"></line><line x1="17" y1="17" x2="22" y2="17"></line><line x1="17" y1="7" x2="22" y2="7"></line></svg>
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                            stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"></rect>
+                            <line x1="7" y1="2" x2="7" y2="22"></line>
+                            <line x1="17" y1="2" x2="17" y2="22"></line>
+                            <line x1="2" y1="12" x2="22" y2="12"></line>
+                            <line x1="2" y1="7" x2="7" y2="7"></line>
+                            <line x1="2" y1="17" x2="7" y2="17"></line>
+                            <line x1="17" y1="17" x2="22" y2="17"></line>
+                            <line x1="17" y1="7" x2="22" y2="7"></line>
+                        </svg>
                         SALIDA DE EJECUCIÓN (QEMU)
                     </div>
                     <div style="display: flex; gap: 0.5rem; align-items: center;">
                         <div id="comp-status"></div>
-                        <button class="btn-secondary" style="padding: 2px 8px; font-size: 0.65rem;" onclick="clearConsole()">Limpiar</button>
+                        <button class="btn-secondary" style="padding: 2px 8px; font-size: 0.65rem;"
+                            onclick="clearConsole()">Limpiar</button>
                     </div>
                 </div>
                 <div id="exec-output" class="output-view terminal-view"></div>
@@ -328,7 +350,7 @@
             const code = document.getElementById('editor').value;
             const asmDiv = document.getElementById('asm-output');
             const execDiv = document.getElementById('exec-output');
-            
+
             clearConsole();
             asmDiv.innerText = "Compilando...";
             execDiv.innerText = "Esperando binario...";
