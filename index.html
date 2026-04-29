@@ -178,6 +178,14 @@
             opacity: 1;
             pointer-events: auto;
         }
+
+        .divider {
+            width: 1px;
+            height: 30px;
+            background-color: var(--border-color);
+            margin: 0 0.5rem;
+            opacity: 0.8;
+        }
     </style>
 </head>
 
@@ -212,14 +220,27 @@
                 </svg>
                 Guardar
             </button>
-            <button class="btn-secondary report-btn" id="btn-symbols" onclick="window.open('symbol_table.html', '_blank')">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"></path><path d="M22 12A10 10 0 0 0 12 2v10z"></path></svg>
+            <div class="divider"></div>
+            <button class="btn-secondary report-btn" id="btn-symbols"
+                onclick="window.open('symbol_table.html', '_blank')">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M21.21 15.89A10 10 0 1 1 8 2.83"></path>
+                    <path d="M22 12A10 10 0 0 0 12 2v10z"></path>
+                </svg>
                 Símbolos
             </button>
             <button class="btn-secondary report-btn" id="btn-errors" onclick="window.open('errors.html', '_blank')">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z">
+                    </path>
+                    <line x1="12" y1="9" x2="12" y2="13"></line>
+                    <line x1="12" y1="17" x2="12.01" y2="17"></line>
+                </svg>
                 Errores
             </button>
+            <div class="divider"></div>
             <button class="btn-primary" onclick="compileCode()">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                     stroke-linecap="round" stroke-linejoin="round">
@@ -236,7 +257,7 @@
                 <div style="display: flex; align-items: center; gap: 0.5rem">
                     EDITOR
                 </div>
-                <span id="editor-status" style="font-weight: 400; opacity: 0.7">Listo</span>
+                <span id="editor-status" style="font-weight: 400; opacity: 0.7"></span>
             </div>
             <textarea id="editor" spellcheck="false">func main() {
     x := 10 + 5 * 2
@@ -248,7 +269,12 @@
         <div class="middle-bar">
             <span></span>
             <button class="btn-secondary" style="padding: 4px 12px; font-size: 0.75rem;" onclick="clearConsole()">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 4px;"><path d="M3 6h18"></path><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"></path><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"></path></svg>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round" style="margin-right: 4px;">
+                    <path d="M3 6h18"></path>
+                    <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"></path>
+                    <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"></path>
+                </svg>
                 Limpiar Consolas
             </button>
         </div>
@@ -272,86 +298,88 @@
                 <div id="exec-output" class="output-view"></div>
             </div>
         </div>
-    <script>
-        async function compileCode() {
-            const code = document.getElementById('editor').value;
-            const asmDiv = document.getElementById('asm-output');
-            const execDiv = document.getElementById('exec-output');
+        <script>
+            async function compileCode() {
+                const code = document.getElementById('editor').value;
+                const asmDiv = document.getElementById('asm-output');
+                const execDiv = document.getElementById('exec-output');
 
-            clearConsole();
-            asmDiv.innerText = "Compilando...";
-            execDiv.innerText = "Esperando binario...";
+                clearConsole();
+                asmDiv.innerText = "Compilando...";
+                execDiv.innerText = "Esperando binario...";
 
-            try {
-                const response = await fetch('api.php', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ code })
-                });
+                try {
+                    const response = await fetch('api.php', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ code })
+                    });
 
-                const data = await response.json();
+                    const data = await response.json();
 
-                if (data.success) {
-                    asmDiv.innerText = "El código ensamblador ARM64 completo generado:\n\n" + data.asm;
-                    execDiv.innerText = data.execution;
-                    enableReports(true);
-                } else {
-                    asmDiv.innerText = "No se generó código debido a errores.";
-                    execDiv.innerText = "Un resumen estructurado de errores detectados:\n\n" + data.error;
-                    enableReports(true);
+                    if (data.success) {
+                        asmDiv.innerText = "El código ensamblador ARM64 completo generado:\n\n" + data.asm;
+                        execDiv.innerText = data.execution;
+                        enableReports(true);
+                    } else {
+                        asmDiv.innerText = "No se generó código debido a errores.";
+                        execDiv.innerText = "Un resumen estructurado de errores detectados:\n\n" + data.error;
+                        enableReports(true);
+                    }
+                } catch (err) {
+                    execDiv.innerText = "Error de conexión con el servidor.";
+                    console.error(err);
                 }
-            } catch (err) {
-                execDiv.innerText = "Error de conexión con el servidor.";
-                console.error(err);
             }
-        }
 
-        function enableReports(enabled) {
-            ['btn-symbols', 'btn-errors'].forEach(id => {
-                const el = document.getElementById(id);
-                if (enabled) el.classList.add('active');
-                else el.classList.remove('active');
+            function enableReports(enabled) {
+                ['btn-symbols', 'btn-errors'].forEach(id => {
+                    const el = document.getElementById(id);
+                    if (enabled) el.classList.add('active');
+                    else el.classList.remove('active');
+                });
+            }
+
+            function clearConsole() {
+                document.getElementById('asm-output').innerText = "";
+                document.getElementById('exec-output').innerText = "";
+            }
+
+            function resetEnvironment() {
+                document.getElementById('editor').value = "";
+                document.getElementById('editor-status').innerText = "";
+                clearConsole();
+                enableReports(false);
+            }
+
+            function saveCode() {
+                const code = document.getElementById('editor').value;
+                const filename = 'programa.go';
+                const blob = new Blob([code], { type: 'text/plain' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = filename;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+                document.getElementById('editor-status').innerText = "Archivo guardado: " + filename;
+            }
+
+            // File Loading Logic
+            document.getElementById('file-input').addEventListener('change', function (e) {
+                const file = e.target.files[0];
+                if (!file) return;
+
+                const reader = new FileReader();
+                reader.onload = function (e) {
+                    document.getElementById('editor').value = e.target.result;
+                    document.getElementById('editor-status').innerText = "Archivo cargado: " + file.name;
+                };
+                reader.readAsText(file);
             });
-        }
-
-        function clearConsole() {
-            document.getElementById('asm-output').innerText = "";
-            document.getElementById('exec-output').innerText = "";
-        }
-
-        function resetEnvironment() {
-            document.getElementById('editor').value = "";
-            document.getElementById('editor-status').innerText = "Listo";
-            clearConsole();
-            enableReports(false);
-        }
-
-        function saveCode() {
-            const code = document.getElementById('editor').value;
-            const blob = new Blob([code], { type: 'text/plain' });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = 'programa.go';
-            document.body.appendChild(a);
-            a.click();
-            document.body.removeChild(a);
-            URL.revokeObjectURL(url);
-        }
-
-        // File Loading Logic
-        document.getElementById('file-input').addEventListener('change', function (e) {
-            const file = e.target.files[0];
-            if (!file) return;
-
-            const reader = new FileReader();
-            reader.onload = function (e) {
-                document.getElementById('editor').value = e.target.result;
-                document.getElementById('editor-status').innerText = "Archivo cargado: " + file.name;
-            };
-            reader.readAsText(file);
-        });
-    </script>
+        </script>
 </body>
 
 </html>
