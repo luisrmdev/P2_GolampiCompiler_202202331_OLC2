@@ -1156,7 +1156,7 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
     public function generateSymbolTableHTML(): string
     {
         $html = "<html><head><title>Tabla de Símbolos</title>";
-        $html .= "<style>table { border-collapse: collapse; width: 100%; } th, td { border: 1px solid #ddd; padding: 8px; text-align: left; } th { background-color: #4CAF50; color: white; }</style></head>";
+        $html .= "<style>table { border-collapse: collapse; width: 100%; } th, td { border: 1px solid #ddd; padding: 8px; text-align: left; } th { background-color: #4CAF50; color: white; } h1 { text-align: center; }</style></head>";
         $html .= "<body><h1>Reporte: Tabla de Símbolos</h1><table>";
         $html .= "<tr><th>Identificador</th><th>Tipo</th><th>Ámbito</th><th>Valor</th><th>Línea</th><th>Columna</th></tr>";
 
@@ -1181,7 +1181,7 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
     public function generateErrorReportHTML(): string
     {
         $html = "<html><head><title>Reporte de Errores</title>";
-        $html .= "<style>table { border-collapse: collapse; width: 100%; } th, td { border: 1px solid #ddd; padding: 8px; text-align: left; } th { background-color: #f44336; color: white; }</style></head>";
+        $html .= "<style>table { border-collapse: collapse; width: 100%; } th, td { border: 1px solid #ddd; padding: 8px; text-align: left; } th { background-color: #f44336; color: white; } h1 { text-align: center; }</style></head>";
         $html .= "<body><h1>Reporte: Errores Semánticos</h1><table>";
         $html .= "<tr><th>#</th><th>Tipo</th><th>Descripción</th><th>Línea</th><th>Columna</th></tr>";
 
