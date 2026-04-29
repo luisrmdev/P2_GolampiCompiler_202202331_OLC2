@@ -168,6 +168,11 @@
     <header>
         <h1>Golampi Compiler <span style="font-weight: 300; font-size: 0.8rem; opacity: 0.6">v2.0 ARM64</span></h1>
         <div class="actions">
+            <input type="file" id="file-input" style="display: none" accept=".go,.gol,text/*">
+            <button class="btn-secondary" onclick="document.getElementById('file-input').click()">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+                Cargar
+            </button>
             <button class="btn-secondary" onclick="clearAll()">Limpiar</button>
             <button class="btn-primary" onclick="compileCode()">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
@@ -249,6 +254,19 @@
             document.getElementById('comp-status').innerHTML = "";
             enableReports(false);
         }
+
+        // File Loading Logic
+        document.getElementById('file-input').addEventListener('change', function(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                document.getElementById('editor').value = e.target.result;
+                document.getElementById('editor-status').innerText = "Archivo cargado: " + file.name;
+            };
+            reader.readAsText(file);
+        });
     </script>
 </body>
 </html>
