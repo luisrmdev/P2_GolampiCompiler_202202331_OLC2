@@ -1,10 +1,13 @@
 <!DOCTYPE html>
 <html lang="es">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Golampi Compiler IDE</title>
-    <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500&family=Inter:wght@300;400;600&display=swap" rel="stylesheet">
+    <link
+        href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500&family=Inter:wght@300;400;600&display=swap"
+        rel="stylesheet">
     <style>
         :root {
             --bg-color: #0f172a;
@@ -16,7 +19,11 @@
             --error-color: #ef4444;
         }
 
-        * { box-sizing: border-box; margin: 0; padding: 0; }
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
 
         body {
             font-family: 'Inter', sans-serif;
@@ -62,11 +69,24 @@
             gap: 0.5rem;
         }
 
-        .btn-primary { background-color: var(--accent-color); color: var(--bg-color); }
-        .btn-primary:hover { filter: brightness(1.1); transform: translateY(-1px); }
+        .btn-primary {
+            background-color: var(--accent-color);
+            color: var(--bg-color);
+        }
 
-        .btn-secondary { background-color: var(--border-color); color: var(--text-color); }
-        .btn-secondary:hover { background-color: #475569; }
+        .btn-primary:hover {
+            filter: brightness(1.1);
+            transform: translateY(-1px);
+        }
+
+        .btn-secondary {
+            background-color: var(--border-color);
+            color: var(--text-color);
+        }
+
+        .btn-secondary:hover {
+            background-color: #475569;
+        }
 
         main {
             flex: 1;
@@ -76,7 +96,8 @@
             overflow: hidden;
         }
 
-        .editor-container, .output-container {
+        .editor-container,
+        .output-container {
             flex: 1;
             display: flex;
             flex-direction: column;
@@ -146,13 +167,27 @@
             pointer-events: auto;
         }
 
-        .report-links a:hover { text-decoration: underline; }
+        .report-links a:hover {
+            text-decoration: underline;
+        }
 
         /* Scrollbar */
-        ::-webkit-scrollbar { width: 8px; }
-        ::-webkit-scrollbar-track { background: var(--bg-color); }
-        ::-webkit-scrollbar-thumb { background: var(--border-color); border-radius: 4px; }
-        ::-webkit-scrollbar-thumb:hover { background: #475569; }
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: var(--bg-color);
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: var(--border-color);
+            border-radius: 4px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: #475569;
+        }
 
         .status-badge {
             padding: 0.25rem 0.5rem;
@@ -160,25 +195,55 @@
             font-size: 0.75rem;
             text-transform: uppercase;
         }
-        .status-success { background: #05966930; color: #10b981; }
-        .status-error { background: #dc262630; color: #f87171; }
+
+        .status-success {
+            background: #05966930;
+            color: #10b981;
+        }
+
+        .status-error {
+            background: #dc262630;
+            color: #f87171;
+        }
     </style>
 </head>
+
 <body>
     <header>
         <h1>Golampi Compiler <span style="font-weight: 300; font-size: 0.8rem; opacity: 0.6">v2.0 ARM64</span></h1>
         <div class="actions">
             <input type="file" id="file-input" style="display: none" accept=".go,.gol,text/*">
             <button class="btn-secondary" onclick="document.getElementById('file-input').click()">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                    <polyline points="17 8 12 3 7 8"></polyline>
+                    <line x1="12" y1="3" x2="12" y2="15"></line>
+                </svg>
                 Cargar
             </button>
             <button class="btn-secondary" onclick="resetEnvironment()">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round">
+                    <line x1="12" y1="5" x2="12" y2="19"></line>
+                    <line x1="5" y1="12" x2="19" y2="12"></line>
+                </svg>
                 Nuevo
             </button>
+            <button class="btn-secondary" onclick="saveCode()">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path>
+                    <polyline points="17 21 17 13 7 13 7 21"></polyline>
+                    <polyline points="7 3 7 8 15 8"></polyline>
+                </svg>
+                Guardar
+            </button>
             <button class="btn-primary" onclick="compileCode()">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round">
+                    <polygon points="5 3 19 12 5 21 5 3"></polygon>
+                </svg>
                 Compilar
             </button>
         </div>
@@ -198,9 +263,12 @@
         <div class="output-container">
             <div class="panel-header">
                 CONSOLA / ENSAMBLADOR ARM64
-                <div id="comp-status"></div>
+                <div style="display: flex; gap: 0.5rem; align-items: center;">
+                    <div id="comp-status"></div>
+                    <button class="btn-secondary" style="padding: 2px 8px; font-size: 0.7rem;" onclick="clearConsole()">Limpiar</button>
+                </div>
             </div>
-            <div id="output">// El resultado de la compilación aparecerá aquí...</div>
+            <div id="output"></div>
         </div>
     </main>
 
@@ -215,7 +283,7 @@
             const code = document.getElementById('editor').value;
             const outputDiv = document.getElementById('output');
             const compStatus = document.getElementById('comp-status');
-            
+
             outputDiv.innerText = "Compilando...";
             compStatus.innerHTML = "";
 
@@ -227,7 +295,7 @@
                 });
 
                 const data = await response.json();
-                
+
                 if (data.success) {
                     outputDiv.innerText = data.asm + "\n\n--- SALIDA QEMU ---\n" + data.execution;
                     compStatus.innerHTML = '<span class="status-badge status-success">ÉXITO</span>';
@@ -251,21 +319,38 @@
             });
         }
 
+        function clearConsole() {
+            document.getElementById('output').innerText = "";
+            document.getElementById('comp-status').innerHTML = "";
+        }
+
         function resetEnvironment() {
             document.getElementById('editor').value = "";
-            document.getElementById('output').innerText = "// El resultado de la compilación aparecerá aquí...";
-            document.getElementById('comp-status').innerHTML = "";
             document.getElementById('editor-status').innerText = "Listo";
+            clearConsole();
             enableReports(false);
         }
 
+        function saveCode() {
+            const code = document.getElementById('editor').value;
+            const blob = new Blob([code], { type: 'text/plain' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'programa.go';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+
         // File Loading Logic
-        document.getElementById('file-input').addEventListener('change', function(e) {
+        document.getElementById('file-input').addEventListener('change', function (e) {
             const file = e.target.files[0];
             if (!file) return;
 
             const reader = new FileReader();
-            reader.onload = function(e) {
+            reader.onload = function (e) {
                 document.getElementById('editor').value = e.target.result;
                 document.getElementById('editor-status').innerText = "Archivo cargado: " + file.name;
             };
@@ -273,4 +358,5 @@
         });
     </script>
 </body>
+
 </html>
