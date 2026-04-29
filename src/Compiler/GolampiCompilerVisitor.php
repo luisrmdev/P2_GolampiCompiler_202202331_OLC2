@@ -363,15 +363,20 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
     {
         $funcName = $ctx->ID()->getText();
         
+        // Registrar la función en el ámbito actual (Global) antes de entrar a su propio entorno
+        $line = $ctx->ID()->getSymbol()->getLine();
+        $col = $ctx->ID()->getSymbol()->getCharPositionInLine();
+        $this->env->setVariable($funcName, "func", 0, $line, $col); 
+
         $this->emitLabel($funcName);
 
         // PROLOGUE
         $this->emit("stp x29, x30, [sp, #-16]! // Prologo $funcName");
         $this->emit("mov x29, sp");
         
-        // Push a new scope
+        // Push a new scope - Usamos el nombre de la función como nombre del ámbito
         $oldEnv = $this->env;
-        $this->env = new Environment($oldEnv, "función");
+        $this->env = new Environment($oldEnv, $funcName);
         $this->environments[] = $this->env;
 
         // Param mapping
