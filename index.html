@@ -105,7 +105,6 @@
             border-radius: 0.75rem;
             border: 1px solid var(--border-color);
             overflow: hidden;
-            transition: flex 0.4s cubic-bezier(0.4, 0, 0.2, 1);
         }
 
         .results-row {
@@ -113,11 +112,21 @@
             display: flex;
             gap: 1rem;
             min-height: 0;
-            transition: flex 0.4s cubic-bezier(0.4, 0, 0.2, 1);
         }
 
-        .results-row.expanded {
-            flex: 2.5;
+        .resizer-v {
+            height: 6px;
+            cursor: ns-resize;
+            background: transparent;
+            z-index: 100;
+            border-radius: 3px;
+            margin: -3px 0;
+            transition: background 0.3s;
+        }
+
+        .resizer-v:hover {
+            background: var(--accent-color);
+            box-shadow: 0 0 10px var(--accent-color);
         }
 
         .asm-container,
@@ -272,6 +281,8 @@
 }</textarea>
         </div>
 
+        <div class="resizer-v" id="resizer"></div>
+
         <div class="middle-bar">
             <span></span>
             <button class="btn-secondary" style="padding: 4px 12px; font-size: 0.75rem;" onclick="clearConsole()">
@@ -327,22 +338,10 @@
                         asmDiv.innerText = "El código ensamblador ARM64 completo generado:\n\n" + data.asm;
                         execDiv.innerText = data.execution;
                         enableReports(true);
-                        
-                        // Auto-expand if content overflows
-                        setTimeout(() => {
-                            if (asmDiv.scrollHeight > asmDiv.clientHeight || execDiv.scrollHeight > execDiv.clientHeight) {
-                                document.querySelector('.results-row').classList.add('expanded');
-                            }
-                        }, 50);
                     } else {
                         asmDiv.innerText = "No se generó código debido a errores.";
                         execDiv.innerText = "Un resumen estructurado de errores detectados:\n\n" + data.error;
                         enableReports(true);
-                        
-                        // Auto-expand for errors too
-                        setTimeout(() => {
-                            document.querySelector('.results-row').classList.add('expanded');
-                        }, 50);
                     }
                 } catch (err) {
                     execDiv.innerText = "Error de conexión con el servidor.";
@@ -361,7 +360,6 @@
             function clearConsole() {
                 document.getElementById('asm-output').innerText = "";
                 document.getElementById('exec-output').innerText = "";
-                document.querySelector('.results-row').classList.remove('expanded');
             }
 
             function resetEnvironment() {
@@ -397,6 +395,41 @@
                     document.getElementById('editor-status').innerText = "Archivo cargado: " + file.name;
                 };
                 reader.readAsText(file);
+            });
+
+            // Resizer Logic
+            const resizer = document.getElementById('resizer');
+            const editor = document.querySelector('.editor-container');
+            const results = document.querySelector('.results-row');
+            let isResizing = false;
+
+            resizer.addEventListener('mousedown', (e) => {
+                isResizing = true;
+                document.body.style.cursor = 'ns-resize';
+                document.body.style.userSelect = 'none'; // Prevent text selection
+            });
+
+            document.addEventListener('mousemove', (e) => {
+                if (!isResizing) return;
+                
+                const main = document.querySelector('main');
+                const mainRect = main.getBoundingClientRect();
+                const totalHeight = mainRect.height;
+                const relativeY = e.clientY - mainRect.top;
+                
+                // Constraints
+                if (relativeY > 100 && relativeY < totalHeight - 100) {
+                    const topFlex = (relativeY / totalHeight) * 2.5;
+                    const bottomFlex = 2.5 - topFlex;
+                    editor.style.flex = `${topFlex}`;
+                    results.style.flex = `${bottomFlex}`;
+                }
+            });
+
+            document.addEventListener('mouseup', () => {
+                isResizing = false;
+                document.body.style.cursor = 'default';
+                document.body.style.userSelect = 'auto';
             });
         </script>
 </body>
