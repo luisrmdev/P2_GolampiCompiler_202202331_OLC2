@@ -98,13 +98,14 @@
         }
 
         .editor-container {
-            flex: 1.2;
+            flex: 1.5;
             display: flex;
             flex-direction: column;
             background-color: var(--panel-bg);
             border-radius: 0.75rem;
             border: 1px solid var(--border-color);
             overflow: hidden;
+            transition: flex 0.4s cubic-bezier(0.4, 0, 0.2, 1);
         }
 
         .results-row {
@@ -112,6 +113,11 @@
             display: flex;
             gap: 1rem;
             min-height: 0;
+            transition: flex 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        .results-row.expanded {
+            flex: 2.5;
         }
 
         .asm-container,
@@ -321,10 +327,22 @@
                         asmDiv.innerText = "El código ensamblador ARM64 completo generado:\n\n" + data.asm;
                         execDiv.innerText = data.execution;
                         enableReports(true);
+                        
+                        // Auto-expand if content overflows
+                        setTimeout(() => {
+                            if (asmDiv.scrollHeight > asmDiv.clientHeight || execDiv.scrollHeight > execDiv.clientHeight) {
+                                document.querySelector('.results-row').classList.add('expanded');
+                            }
+                        }, 50);
                     } else {
                         asmDiv.innerText = "No se generó código debido a errores.";
                         execDiv.innerText = "Un resumen estructurado de errores detectados:\n\n" + data.error;
                         enableReports(true);
+                        
+                        // Auto-expand for errors too
+                        setTimeout(() => {
+                            document.querySelector('.results-row').classList.add('expanded');
+                        }, 50);
                     }
                 } catch (err) {
                     execDiv.innerText = "Error de conexión con el servidor.";
@@ -343,6 +361,7 @@
             function clearConsole() {
                 document.getElementById('asm-output').innerText = "";
                 document.getElementById('exec-output').innerText = "";
+                document.querySelector('.results-row').classList.remove('expanded');
             }
 
             function resetEnvironment() {
