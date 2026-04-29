@@ -265,7 +265,8 @@
                 CONSOLA / ENSAMBLADOR ARM64
                 <div style="display: flex; gap: 0.5rem; align-items: center;">
                     <div id="comp-status"></div>
-                    <button class="btn-secondary" style="padding: 2px 8px; font-size: 0.7rem;" onclick="clearConsole()">Limpiar</button>
+                    <button class="btn-secondary" style="padding: 2px 8px; font-size: 0.7rem;"
+                        onclick="clearConsole()">Limpiar</button>
                 </div>
             </div>
             <div id="output"></div>
@@ -282,10 +283,9 @@
         async function compileCode() {
             const code = document.getElementById('editor').value;
             const outputDiv = document.getElementById('output');
-            const compStatus = document.getElementById('comp-status');
 
-            outputDiv.innerText = "Compilando...";
-            compStatus.innerHTML = "";
+            clearConsole();
+            outputDiv.innerText = "Compilación...";
 
             try {
                 const response = await fetch('api.php', {
@@ -295,15 +295,16 @@
                 });
 
                 const data = await response.json();
+                const compStatus = document.getElementById('comp-status');
 
                 if (data.success) {
-                    outputDiv.innerText = data.asm + "\n\n--- SALIDA QEMU ---\n" + data.execution;
+                    outputDiv.innerText = "El código ensamblador ARM64 completo generado:\n\n" + data.asm + "\n\n--- SALIDA EJECUCIÓN (QEMU) ---\n" + data.execution;
                     compStatus.innerHTML = '<span class="status-badge status-success">ÉXITO</span>';
                     enableReports(true);
                 } else {
-                    outputDiv.innerText = data.error;
+                    outputDiv.innerText = "Un resumen estructurado de errores detectados:\n\n" + data.error;
                     compStatus.innerHTML = '<span class="status-badge status-error">ERROR</span>';
-                    enableReports(true); // Still enable to see error report
+                    enableReports(true);
                 }
             } catch (err) {
                 outputDiv.innerText = "Error de conexión con el servidor.";
