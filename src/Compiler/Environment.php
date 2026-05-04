@@ -31,6 +31,14 @@ class Environment
         return $sym;
     }
 
+    public function setFunction(string $name, string $type, int $line = 0, int $column = 0): Symbol
+    {
+        // Las funciones no ocupan espacio en la pila del ámbito donde se declaran
+        $sym = new Symbol($name, $type, 0, 0, $line, $column, "—");
+        $this->variables[$name] = $sym;
+        return $sym;
+    }
+
     public function getScopeName(): string
     {
         return $this->scopeName;

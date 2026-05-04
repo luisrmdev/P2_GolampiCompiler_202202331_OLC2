@@ -11,6 +11,7 @@ class Symbol
     public int $line;
     public int $column;
     public string $value; // Final value or "—"
+    public ?array $arrayValues = null;
     
     public function __construct(string $name, string $type, int $size, int $offset, int $line = 0, int $column = 0, string $value = "—")
     {
