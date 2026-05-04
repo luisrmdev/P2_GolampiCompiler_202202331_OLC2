@@ -1,24 +1,17 @@
-# ANTLR
-antlr-4.13.1-complete.jar
+# Dependencias de PHP
+/vendor/
+
+# Archivos generados por ANTLR
 src/*.interp
 src/*.tokens
 
-# PHP dependencies
-/vendor/
-
-# Compiled files & core dumps
+# Binarios y archivos temporales de compilación
 *.s
 *.o
 *.bin
 *.core
+*.txt
 
-# Test files & scripts
-*.gol
-patch_fix.php
-
-# OS files
+# Otros
 .DS_Store
 Thumbs.db
-
-# Logs
-*.log

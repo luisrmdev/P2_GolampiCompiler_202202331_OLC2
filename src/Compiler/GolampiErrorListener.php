@@ -7,7 +7,7 @@ use Antlr\Antlr4\Runtime\Error\Exceptions\RecognitionException;
 
 class GolampiErrorListener extends BaseErrorListener
 {
-    private array $errors = [];
+    private array $errores = [];
 
     public function syntaxError(
         Recognizer $recognizer,
@@ -17,17 +17,17 @@ class GolampiErrorListener extends BaseErrorListener
         string $msg,
         ?RecognitionException $e
     ): void {
-        $type = ($recognizer instanceof \GolampiLexer) ? "Léxico" : "Sintáctico";
-        $this->errors[] = [
-            'type' => $type,
+        $tipo = ($recognizer instanceof \GolampiLexer) ? "Léxico" : "Sintáctico";
+        $this->errores[] = [
+            'type' => $tipo,
             'desc' => $msg,
             'line' => $line,
             'col'  => $charPositionInLine
         ];
     }
 
-    public function getErrors(): array
+    public function obtenerErrores(): array
     {
-        return $this->errors;
+        return $this->errores;
     }
 }
