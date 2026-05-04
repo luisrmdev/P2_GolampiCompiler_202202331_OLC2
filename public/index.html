@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>202202331 - Golampi Compiler</title>
+    <title>202202331 - Compilador Golampi</title>
     <link
         href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500&family=Inter:wght@300;400;600&display=swap"
         rel="stylesheet">
@@ -213,7 +213,7 @@
 
 <body>
     <header>
-        <h1>Golampi Compiler <span style="font-weight: 300; font-size: 0.8rem; opacity: 0.6"></span></h1>
+        <h1>Compilador Golampi <span style="font-weight: 300; font-size: 0.8rem; opacity: 0.6"></span></h1>
         <div class="actions">
             <input type="file" id="file-input" style="display: none" accept=".go,.gol,text/*">
             <button class="btn-secondary" onclick="document.getElementById('file-input').click()">
@@ -283,11 +283,7 @@
                 </div>
                 <span id="editor-status" style="font-weight: 400; opacity: 0.7"></span>
             </div>
-            <textarea id="editor" spellcheck="false">func main() {
-    x := 10 + 5 * 2
-    fmt.Println("Análisis de Layout T-Shape")
-    fmt.Println("Resultado de x:", x)
-}</textarea>
+            <textarea id="editor" spellcheck="false"></textarea>
         </div>
 
         <div class="resizer-v" id="resizer"></div>
