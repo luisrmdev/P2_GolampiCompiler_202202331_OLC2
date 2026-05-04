@@ -21,6 +21,9 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
     private Environment $env;
     private array $environments = []; // Store all environments for the report
     private array $errors = [];       // Store semantic errors
+    private array $globalVarLabels = []; // varName => asmLabel for global scalars
+    private array $globalVarTypes  = []; // varName => type for globals
+    private string $currentFuncName = 'global'; // track current function
 
     // ARM64 Output buffer
     private array $output = [];
@@ -81,13 +84,14 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
 
     public function visitProgram(\Context\ProgramContext $ctx)
     {
-        // 1. Emmit _start entry point
+        // 1. Emit _start entry point - calls _init_globals then main
         $this->emitLabel("_start");
-        $this->emit("bl main");    // Call main function
-        $this->emit("mov x0, #0"); // Exit code 0
-        $this->emit("mov x8, #93");// Exit syscall (93 is aarch64 native exit)
+        $this->emit("bl _init_globals // Initialize global variables");
+        $this->emit("bl main");
+        $this->emit("mov x0, #0");
+        $this->emit("mov x8, #93");
         $this->emit("svc #0");
-        $this->emit("");           // Blank line
+        $this->emit("");
 
         $this->emitPrintRoutines();
 
@@ -98,6 +102,19 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
             }
         }
 
+        // 3. Emit the _init_globals function which initializes all global vars
+        $this->emitLabel("_init_globals");
+        $this->emit("stp x29, x30, [sp, #-16]!");
+        $this->emit("mov x29, sp");
+        foreach ($this->globalVarLabels as $varName => $label) {
+            $type = $this->globalVarTypes[$varName] ?? 'int32';
+            // Load declared value - already stored in .data as .quad
+            // Nothing extra needed for compile-time constants
+        }
+        $this->emit("ldp x29, x30, [sp], #16");
+        $this->emit("ret");
+        $this->emit("");
+
         return 'int32';
     }
 
@@ -107,6 +124,11 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
         $this->emitPrintStringRoutine();
         $this->emitPrintBoolRoutine();
         $this->emitPrintFloatRoutine();
+        $this->emitPrintStringNoline();
+        $this->emitPrintBoolNoline();
+        $this->emitPrintFloatNoline();
+        $this->emitPrintSpace();
+        $this->emitPrintNewline();
         $this->emitMallocRoutine();
     }
 
@@ -359,14 +381,204 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
         $this->emit("");
     }
 
+    // ─── No-newline string print ─────────────────────────────────────────
+    private function emitPrintStringNoline()
+    {
+        $this->emitLabel("_print_str_noline");
+        $this->emit("stp x29, x30, [sp, #-32]!");
+        $this->emit("str x19, [sp, #16]");
+        $this->emit("mov x29, sp");
+        // null guard
+        $this->emit("cbz x0, .L_pstr_nl_end");
+        $this->emit("mov x19, x0");
+        $this->emit("mov x1, x19");
+        $this->emitLabel(".L_pstr_nl_loop");
+        $this->emit("ldrb w2, [x1], #1");
+        $this->emit("cbnz w2, .L_pstr_nl_loop");
+        $this->emit("sub x2, x1, x19");
+        $this->emit("sub x2, x2, #1");
+        $this->emit("cbz x2, .L_pstr_nl_end");
+        $this->emit("mov x0, #1");
+        $this->emit("mov x1, x19");
+        $this->emit("mov x8, #64");
+        $this->emit("svc #0");
+        $this->emitLabel(".L_pstr_nl_end");
+        $this->emit("ldr x19, [sp, #16]");
+        $this->emit("ldp x29, x30, [sp], #32");
+        $this->emit("ret");
+        $this->emit("");
+    }
+
+    // ─── No-newline bool print ────────────────────────────────────────────
+    private function emitPrintBoolNoline()
+    {
+        $lFalse = $this->newLabel(".L_pbn_false");
+        $lEnd   = $this->newLabel(".L_pbn_end");
+        $lTrue  = $this->newLabel("S_bn_true");
+        $lFalseS= $this->newLabel("S_bn_false");
+        $this->emitData("$lTrue: .asciz \"true\"");
+        $this->emitData("$lFalseS: .asciz \"false\"");
+        $this->emitLabel("_print_bool_noline");
+        $this->emit("stp x29, x30, [sp, #-16]!");
+        $this->emit("mov x29, sp");
+        $this->emit("cbz x0, $lFalse");
+        $this->emit("adrp x0, $lTrue");
+        $this->emit("add x0, x0, :lo12:$lTrue");
+        $this->emit("bl _print_str_noline");
+        $this->emit("b $lEnd");
+        $this->emitLabel($lFalse);
+        $this->emit("adrp x0, $lFalseS");
+        $this->emit("add x0, x0, :lo12:$lFalseS");
+        $this->emit("bl _print_str_noline");
+        $this->emitLabel($lEnd);
+        $this->emit("ldp x29, x30, [sp], #16");
+        $this->emit("ret");
+        $this->emit("");
+    }
+
+    // ─── No-newline float print ───────────────────────────────────────────
+    private function emitPrintFloatNoline()
+    {
+        $this->emitLabel("_print_float_noline");
+        $this->emit("stp x29, x30, [sp, #-32]!");
+        $this->emit("mov x29, sp");
+        $this->emit("fcvtzs w0, s0");
+        $this->emit("str s0, [sp, #-16]!");
+        $this->emit("bl _print_int_no_nl");
+        $this->emit("mov w1, #'.'");
+        $this->emit("strb w1, [sp, #31]");
+        $this->emit("mov x0, #1");
+        $this->emit("add x1, sp, #31");
+        $this->emit("mov x2, #1");
+        $this->emit("mov x8, #64");
+        $this->emit("svc #0");
+        $this->emit("ldr s0, [sp], #16");
+        $this->emit("fcvtzs w1, s0");
+        $this->emit("scvtf s1, w1");
+        $this->emit("fsub s0, s0, s1");
+        $this->emit("mov w1, #100");
+        $this->emit("scvtf s1, w1");
+        $this->emit("fmul s0, s0, s1");
+        $this->emit("fcvtzs w0, s0");
+        $this->emit("cmp w0, #0");
+        $this->emit("b.ge .L_pfln_pos");
+        $this->emit("neg w0, w0");
+        $this->emitLabel(".L_pfln_pos");
+        $this->emit("bl _print_int_no_nl");
+        $this->emit("ldp x29, x30, [sp], #32");
+        $this->emit("ret");
+        $this->emit("");
+    }
+
+    // ─── Print space ──────────────────────────────────────────────────────
+    private function emitPrintSpace()
+    {
+        $this->emitLabel("_print_space");
+        $this->emit("stp x29, x30, [sp, #-16]!");
+        $this->emit("mov x29, sp");
+        $this->emit("mov w1, #32 // space");
+        $this->emit("strb w1, [sp, #15]");
+        $this->emit("mov x0, #1");
+        $this->emit("add x1, sp, #15");
+        $this->emit("mov x2, #1");
+        $this->emit("mov x8, #64");
+        $this->emit("svc #0");
+        $this->emit("ldp x29, x30, [sp], #16");
+        $this->emit("ret");
+        $this->emit("");
+    }
+
+    // ─── Print newline ────────────────────────────────────────────────────
+    private function emitPrintNewline()
+    {
+        $this->emitLabel("_print_newline");
+        $this->emit("stp x29, x30, [sp, #-16]!");
+        $this->emit("mov x29, sp");
+        $this->emit("mov w1, #10");
+        $this->emit("strb w1, [sp, #15]");
+        $this->emit("mov x0, #1");
+        $this->emit("add x1, sp, #15");
+        $this->emit("mov x2, #1");
+        $this->emit("mov x8, #64");
+        $this->emit("svc #0");
+        $this->emit("ldp x29, x30, [sp], #16");
+        $this->emit("ret");
+        $this->emit("");
+    }
+
+    // ─── initArrayFromExpr ────────────────────────────────────────────────
+    // Recursively writes elements from an array literal expression.
+    // x19 must hold the base heap pointer; $byteOffset tracks position.
+    private function initArrayFromExpr($exprCtx, int $byteOffset): int
+    {
+        // Navigate down to find an ArrayLitContext
+        $arrayLit = $this->findArrayLit($exprCtx);
+        if ($arrayLit === null) {
+            // Try visiting it as a plain expression and store at byteOffset
+            $this->emit("stp x19, xzr, [sp, #-16]! // Save base (init)");
+            $this->visit($exprCtx);
+            $this->emit("ldp x19, xzr, [sp], #16 // Restore base");
+            $this->emit("str x0, [x19, #$byteOffset] // elem init");
+            return $byteOffset + 8;
+        }
+
+        $elements = $arrayLit->arrayElements();
+        if ($elements === null) return $byteOffset;
+
+        foreach ($elements->arrayElement() as $elem) {
+            if ($elem instanceof \Context\ImplicitArrayElementContext) {
+                // Nested array (2D): recurse
+                $innerElements = $elem->arrayElements();
+                if ($innerElements) {
+                    foreach ($innerElements->arrayElement() as $inner) {
+                        if ($inner instanceof \Context\ExprArrayElementContext) {
+                            $this->emit("stp x19, xzr, [sp, #-16]! // Save base");
+                            $this->visit($inner->expr());
+                            $this->emit("ldp x19, xzr, [sp], #16 // Restore base");
+                            $this->emit("str x0, [x19, #$byteOffset] // nested elem");
+                            $byteOffset += 8;
+                        }
+                    }
+                }
+            } elseif ($elem instanceof \Context\ExprArrayElementContext) {
+                $this->emit("stp x19, xzr, [sp, #-16]! // Save base");
+                $this->visit($elem->expr());
+                $this->emit("ldp x19, xzr, [sp], #16 // Restore base");
+                $this->emit("str x0, [x19, #$byteOffset] // arr elem");
+                $byteOffset += 8;
+            } elseif ($elem instanceof \Context\ExplicitArrayElementContext) {
+                $byteOffset = $this->initArrayFromExpr($elem->arrayLit(), $byteOffset);
+            }
+        }
+        return $byteOffset;
+    }
+
+    // Navigate the expression tree to find the first ArrayLitContext
+    private function findArrayLit($ctx)
+    {
+        if ($ctx instanceof \Context\ArrayLitContext) return $ctx;
+        if ($ctx instanceof \Context\ArrayLiteralContext) return $ctx->arrayLit();
+        
+        // Recurse through children
+        if (property_exists($ctx, 'children') && $ctx->children !== null) {
+            foreach ($ctx->children as $child) {
+                if (is_object($child)) {
+                    $result = $this->findArrayLit($child);
+                    if ($result !== null) return $result;
+                }
+            }
+        }
+        return null;
+    }
+
     public function visitFuncDecl(\Context\FuncDeclContext $ctx)
     {
         $funcName = $ctx->ID()->getText();
         
-        // Registrar la función en el ámbito actual (Global) antes de entrar a su propio entorno
+        // Registrar la función usando el nuevo método setFunction (sin afectar el offset de la pila)
         $line = $ctx->ID()->getSymbol()->getLine();
         $col = $ctx->ID()->getSymbol()->getCharPositionInLine();
-        $this->env->setVariable($funcName, "func", 0, $line, $col); 
+        $this->env->setFunction($funcName, "func", $line, $col); 
 
         $this->emitLabel($funcName);
 
@@ -418,26 +630,22 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
 
     public function visitReturnWithValue(\Context\ReturnWithValueContext $ctx)
     {
-        // Simple case: evaluate expression 0 and put it in x0
-        if ($ctx->exprList() && $ctx->exprList()->expr(0)) {
-            $this->visit($ctx->exprList()->expr(0));
-            // Multi-return could be x0, x1, x2..
-            $total = count($ctx->exprList()->expr());
-            for ($i = 1; $i < $total; $i++) {
-                $this->emit("stp x0, xzr, [sp, #-16]!"); // Save current
-                $this->visit($ctx->exprList()->expr($i));
-                $this->emit("mov x$i, x0");
-                // Pop the rest but this requires a more complex structure, keeping simple for ret 1 for now.
+        if ($ctx->exprList()) {
+            $exprs = $ctx->exprList()->expr();
+            $total = count($exprs);
+            // Push all return values onto stack in order
+            foreach ($exprs as $i => $expr) {
+                $this->visit($expr);
+                $this->emit("stp x0, xzr, [sp, #-16]! // Push retval $i");
+            }
+            // Pop in reverse order into x0, x1, x2...
+            for ($i = $total - 1; $i >= 0; $i--) {
+                $this->emit("ldp x$i, xzr, [sp], #16 // retval $i");
             }
         }
-        
-        // Find current function ending to jump to
-        // Because of the strict bottom up, we will just emit the epilogue right here for now, 
-        // or since we know it's a ret:
-        $this->emit("mov sp, x29 // Return epilogue shortcut");
+        $this->emit("mov sp, x29 // Return epilogue");
         $this->emit("ldp x29, x30, [sp], #16");
         $this->emit("ret");
-        
         return 'int32';
     }
 
@@ -452,27 +660,113 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
     public function visitCallExpr(\Context\CallExprContext $ctx)
     {
         $funcName = $ctx->primaryExpr()->getText();
-        
+
         $exprs = [];
         if ($ctx->exprList()) {
             $exprs = $ctx->exprList()->expr();
         }
 
-        // PUSH ALL ARGS TO STACK
+        // ── Built-in: len ────────────────────────────────────────────────
+        if ($funcName === 'len') {
+            if (count($exprs) === 1) {
+                $argText = $exprs[0]->getText();
+                $sym = $this->env->getVariable($argText);
+                if ($sym !== null && strpos($sym->type, '[') !== false) {
+                    // Array: size known at compile time
+                    preg_match_all('/\[(\d+)\]/', $sym->type, $m);
+                    $dims = array_map('intval', $m[1]);
+                    $size = $dims[0]; // outer dimension
+                    $this->emit("mov x0, #$size // len($argText)");
+                } else {
+                    // String: compute strlen at runtime
+                    $type = $this->visit($exprs[0]);
+                    $lLoop = $this->newLabel(".L_len_loop");
+                    $this->emit("mov x1, x0 // strlen start");
+                    $this->emitLabel($lLoop);
+                    $this->emit("ldrb w2, [x1], #1");
+                    $this->emit("cbnz w2, $lLoop");
+                    $this->emit("sub x0, x1, x0");
+                    $this->emit("sub x0, x0, #1 // len result");
+                }
+            }
+            return 'int32';
+        }
+
+        // ── Built-in: typeOf ─────────────────────────────────────────────
+        if ($funcName === 'typeOf') {
+            if (count($exprs) === 1) {
+                $argText = $exprs[0]->getText();
+                $sym = $this->env->getVariable($argText);
+                $typeName = $sym ? $sym->type : 'unknown';
+                // Strip pointer/array decoration for display
+                $typeName = preg_replace('/[\[\]\*\d]/', '', $typeName);
+                $label = $this->newLabel("S_typeof");
+                $this->emitData("$label: .asciz \"$typeName\"");
+                $this->emit("adrp x0, $label");
+                $this->emit("add x0, x0, :lo12:$label // typeOf result");
+            }
+            return 'string';
+        }
+
+        // ── Built-in: substr ─────────────────────────────────────────────
+        if ($funcName === 'substr') {
+            if (count($exprs) >= 3) {
+                // substr(str, start, length) → copy length bytes from str+start to heap
+                $this->visit($exprs[2]); // length in x0
+                $this->emit("stp x0, xzr, [sp, #-16]! // Push length");
+                $this->visit($exprs[1]); // start in x0
+                $this->emit("stp x0, xzr, [sp, #-16]! // Push start");
+                $this->visit($exprs[0]); // string in x0
+                $this->emit("ldp x1, xzr, [sp], #16 // start");
+                $this->emit("ldp x2, xzr, [sp], #16 // length");
+                $this->emit("add x0, x0, x1 // src = str + start");
+                // Allocate length+1 bytes on heap
+                $this->emit("stp x0, x2, [sp, #-16]! // Save src and len");
+                $this->emit("add x0, x2, #1 // alloc size");
+                $this->emit("bl _malloc // dest on heap");
+                $this->emit("ldp x1, x2, [sp], #16 // Restore src, len");
+                // Copy x2 bytes from x1 to x0
+                $this->emit("stp x0, xzr, [sp, #-16]! // Save dest");
+                $lCopy = $this->newLabel(".L_substr_copy");
+                $lDone = $this->newLabel(".L_substr_done");
+                $this->emit("mov x3, x0 // dest ptr");
+                $this->emitLabel($lCopy);
+                $this->emit("cbz x2, $lDone");
+                $this->emit("ldrb w4, [x1], #1");
+                $this->emit("strb w4, [x3], #1");
+                $this->emit("sub x2, x2, #1");
+                $this->emit("b $lCopy");
+                $this->emitLabel($lDone);
+                $this->emit("strb wzr, [x3] // null terminate");
+                $this->emit("ldp x0, xzr, [sp], #16 // return dest");
+            }
+            return 'string';
+        }
+
+        // ── Built-in: now ────────────────────────────────────────────────
+        if ($funcName === 'now') {
+            // Return a fixed-format timestamp string (simplified: uses date from compile context)
+            $ts = date('Y-m-d H:i:s');
+            $label = $this->newLabel("S_now");
+            $this->emitData("$label: .asciz \"$ts\"");
+            $this->emit("adrp x0, $label");
+            $this->emit("add x0, x0, :lo12:$label // now()");
+            return 'string';
+        }
+
+        // ── Regular function call ────────────────────────────────────────
         foreach ($exprs as $i => $expr) {
             $type = $this->visit($expr);
             $this->emit("stp x0, xzr, [sp, #-16]! // Push arg $i");
         }
 
-        // POP ALL ARGS INTO REGISTERS x0-x7 IN ORDER
-        // (Iterate backwards since stack is LIFO)
         $total = count($exprs);
         for ($i = $total - 1; $i >= 0; $i--) {
-             $this->emit("ldp x$i, xzr, [sp], #16 // Pop arg $i");
+            $this->emit("ldp x$i, xzr, [sp], #16 // Pop arg $i");
         }
-        
+
         $this->emit("bl " . $funcName . " // call");
-        return 'int32'; // Default return type
+        return 'int32';
     }
 
     public function visitVarDecl(\Context\VarDeclContext $ctx)
@@ -491,25 +785,77 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
                 continue;
             }
 
+            // ── GLOBAL SCALAR VARIABLE → store in .data section ──────────
+            if ($this->env->getScopeName() === 'global' && strpos($type, '[') === false) {
+                $gLabel = "G_" . $varName;
+                $this->globalVarLabels[$varName] = $gLabel;
+                $this->globalVarTypes[$varName] = $type;
+                $sym = $this->env->setVariable($varName, $type, 8, $line, $col);
+                $sym->value = '0';
+
+                if ($hasAssign && $ctx->exprList() && $ctx->exprList()->expr($i)) {
+                    $valText = $ctx->exprList()->expr($i)->getText();
+                    if (is_numeric($valText)) {
+                        $this->emitData("$gLabel: .quad $valText");
+                        $sym->value = $valText;
+                    } else {
+                        $this->emitData("$gLabel: .quad 0");
+                    }
+                } else {
+                    $this->emitData("$gLabel: .quad 0");
+                }
+                continue; // no stack allocation for globals
+            }
+
             $sym = $this->env->setVariable($varName, $type, 8, $line, $col);
             $this->emit("sub sp, sp, #16 // Reservar espacio para variable: $varName");
 
             // HEAP ALLOCATION FOR ARRAYS
             if (strpos($type, '[') !== false) {
-                // Determine size: [N]T
-                preg_match('/\[(\d+)\]/', $type, $matches);
-                $count = isset($matches[1]) ? (int)$matches[1] : 1;
-                $totalSize = $count * 8;
-                
+                // Determine all dims: [N][M]T => [N, M]
+                preg_match_all('/\[(\d+)\]/', $type, $allDims);
+                $dims = array_map('intval', $allDims[1]);
+                $totalElems = !empty($dims) ? array_product($dims) : 1;
+
+                $defaultArr = array_fill(0, $totalElems, 0);
+                $sym->value = "{" . implode(", ", $defaultArr) . "}";
+                $sym->arrayValues = $defaultArr;
+                $sym->arrayDims = $dims;
+
+                $totalSize = $totalElems * 8;
                 $this->emit("mov x0, #$totalSize");
                 $this->emit("bl _malloc");
-                $this->emit("str x0, [x29, #" . $sym->offset . "] // Guardar puntero al HEAP para el arreglo");
+                $this->emit("str x0, [x29, #" . $sym->offset . "] // Guardar puntero HEAP: $varName");
+
+                // Initialize from literal if provided
+                if ($hasAssign && $ctx->exprList() && $ctx->exprList()->expr($i)) {
+                    $expr = $ctx->exprList()->expr($i);
+                    $this->emit("stp x19, xzr, [sp, #-16]! // Save x19 for array init");
+                    $this->emit("ldr x19, [x29, #" . $sym->offset . "] // x19 = heap base");
+                    $this->initArrayFromExpr($expr, 0);
+                    $this->emit("ldp x19, xzr, [sp], #16 // Restore x19");
+                }
             } else if ($hasAssign && $ctx->exprList() && $ctx->exprList()->expr($i)) {
-                $exprType = $this->visit($ctx->exprList()->expr($i));
+                $expr = $ctx->exprList()->expr($i);
+                $exprType = $this->visit($expr);
                 $this->emit("str x0, [x29, #" . $sym->offset . "] // Asignar a $varName");
+                $valText = $expr->getText();
+                if (is_numeric($valText) || preg_match('/^".*"$/', $valText) || $valText === 'true' || $valText === 'false') {
+                    $sym->value = $valText;
+                }
             } else {
-                $this->emit("mov x0, #0");
-                $this->emit("str x0, [x29, #" . $sym->offset . "] // Init $varName a 0");
+                // Default initialization
+                if ($type === "string") {
+                    $emptyLabel = $this->newLabel("S_empty");
+                    $this->emitData("$emptyLabel: .asciz \"\"");
+                    $this->emit("adrp x0, $emptyLabel");
+                    $this->emit("add x0, x0, :lo12:$emptyLabel // empty string");
+                    $sym->value = '""';
+                } else {
+                    $this->emit("mov x0, #0");
+                    $sym->value = ($type === "bool") ? "false" : "0";
+                }
+                $this->emit("str x0, [x29, #" . $sym->offset . "] // Init $varName");
             }
         }
 
@@ -586,11 +932,20 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
     public function visitIdentOperand(\Context\IdentOperandContext $ctx)
     {
         $varName = $ctx->getText();
+
+        // Global scalar variable → load via adrp
+        if (isset($this->globalVarLabels[$varName])) {
+            $label = $this->globalVarLabels[$varName];
+            $this->emit("adrp x0, $label");
+            $this->emit("add x0, x0, :lo12:$label");
+            $this->emit("ldr x0, [x0] // Load global $varName");
+            return $this->globalVarTypes[$varName] ?? 'int32';
+        }
+
         $sym = $this->env->getVariable($varName);
         if ($sym !== null) {
             $this->emit("ldr x0, [x29, #" . $sym->offset . "] // Cargar variable $varName");
             if (strpos($sym->type, '[') !== false) {
-                // Now arrays are in Heap, and x0 already contains the pointer loaded from [x29, offset]
                 $this->emit("// Es arreglo (HEAP), x0 ya tiene la dirección base");
             }
             return $sym->type;
@@ -618,11 +973,29 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
     }
 
     public function visitIndexExpr(\Context\IndexExprContext $ctx) {
-        $this->visit($ctx->primaryExpr()); // Base address in x0
+        $type = $this->visit($ctx->primaryExpr()); // Base address in x0
         $this->emit("mov x1, x0 // x1 = base address");
+        $this->emit("stp x1, xzr, [sp, #-16]! // Save base address");
         $this->visit($ctx->expr()); // Index in x0
-        $this->emit("mov x2, #8");
-        $this->emit("mul x0, x0, x2 // index * 8");
+        $this->emit("ldp x1, xzr, [sp], #16 // Restore base address");
+
+        $elemSize = 8;
+        if (strpos($type, '[') !== false) {
+            preg_match_all('/\[(\d+)\]/', $type, $dims);
+            if (isset($dims[1]) && count($dims[1]) > 1) {
+                // Return subarray address
+                array_shift($dims[1]);
+                $elemSize = array_product($dims[1]) * 8;
+                $newType = preg_replace('/^\[\d+\]/', '', $type);
+                $this->emit("mov x2, #$elemSize");
+                $this->emit("mul x0, x0, x2 // index * size");
+                $this->emit("add x0, x1, x0 // sub-array address");
+                return $newType;
+            }
+        }
+        
+        $this->emit("mov x2, #$elemSize");
+        $this->emit("mul x0, x0, x2 // index * size");
         $this->emit("ldr x0, [x1, x0] // Load value from array index");
         return 'int32';
     }
@@ -736,23 +1109,31 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
     {
         $left = $ctx->primaryExpr()->getText();
         $method = $ctx->ID()->getText();
-        
+
         if ($left === 'fmt' && $method === 'Println') {
             if ($ctx->exprList()) {
-                foreach ($ctx->exprList()->expr() as $expr) {
+                $exprs = $ctx->exprList()->expr();
+                $count = count($exprs);
+                foreach ($exprs as $idx => $expr) {
                     $type = $this->visit($expr);
                     if ($type === 'string') {
-                        $this->emit("bl _print_string");
+                        $this->emit("bl _print_str_noline");
                     } elseif ($type === 'bool') {
-                        $this->emit("bl _print_bool");
+                        $this->emit("bl _print_bool_noline");
                     } elseif ($type === 'float32') {
                         $this->emit("fmov s0, w0");
-                        $this->emit("bl _print_float");
+                        $this->emit("bl _print_float_noline");
                     } else {
-                        $this->emit("bl _print_int");
+                        $this->emit("bl _print_int_no_nl");
+                    }
+                    // Space between args
+                    if ($idx < $count - 1) {
+                        $this->emit("bl _print_space");
                     }
                 }
             }
+            // Final newline
+            $this->emit("bl _print_newline");
         }
         return 'int32';
     }
@@ -783,6 +1164,45 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
         return 'int32';
     }
 
+    private function visitLvalueAddress($ctx) {
+        if ($ctx instanceof \Context\SimpleLvalueContext) {
+            $varName = $ctx->getText();
+            $sym = $this->env->getVariable($varName);
+            if ($sym === null) {
+                $this->addError("Variable '$varName' no definida", $ctx);
+                return 'int32';
+            }
+            if (strpos($sym->type, '[') !== false) {
+                $this->emit("ldr x0, [x29, #" . $sym->offset . "] // Load heap ptr for $varName");
+            } else {
+                $this->emit("add x0, x29, #" . $sym->offset . " // Load stack addr for $varName");
+            }
+            return $sym->type;
+        } elseif ($ctx instanceof \Context\IndexLvalueContext) {
+            $type = $this->visitLvalueAddress($ctx->lvalue());
+            $this->emit("stp x0, xzr, [sp, #-16]! // Save base address");
+            $this->visit($ctx->expr());
+            $this->emit("ldp x1, xzr, [sp], #16 // Restore base address");
+            $elemSize = 8;
+            if (strpos($type, '[') !== false) {
+                preg_match_all('/\[(\d+)\]/', $type, $dims);
+                if (isset($dims[1]) && count($dims[1]) > 1) {
+                    array_shift($dims[1]);
+                    $elemSize = array_product($dims[1]) * 8;
+                    $type = preg_replace('/^\[\d+\]/', '', $type);
+                }
+            }
+            $this->emit("mov x2, #$elemSize");
+            $this->emit("mul x0, x0, x2");
+            $this->emit("add x0, x1, x0 // Element address");
+            return $type;
+        } elseif ($ctx instanceof \Context\DerefLvalueContext) {
+            $this->visit($ctx->lvalue());
+            return 'int32';
+        }
+        return 'int32';
+    }
+
     public function visitAssignStmt(\Context\AssignStmtContext $ctx)
     {
         $lvalues = $ctx->lvalueList()->lvalue();
@@ -790,28 +1210,18 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
 
         foreach ($lvalues as $i => $lval) {
             $expr = $exprs[$i] ?? end($exprs);
-            $this->visit($expr); // Resultado en x0
+            $reg = 0;
+            if (isset($exprs[$i])) {
+                $this->visit($exprs[$i]); // Resultado en x0
+            } else {
+                $reg = $i;
+                $this->emit("mov x0, x$reg // multi-return $reg");
+            }
 
             if ($lval instanceof \Context\IndexLvalueContext) {
                 $this->emit("stp x0, xzr, [sp, #-16]! // Save RHS");
-                
-                $baseLval = $lval->lvalue();
-                $varName = $baseLval->getText();
-                $sym = $this->env->getVariable($varName);
-
-                if ($sym === null) {
-                    $this->addError("Arreglo '$varName' no definido", $baseLval);
-                    $this->emit("add sp, sp, #16 // Clean stack");
-                    continue;
-                }
-
-                $this->visit($lval->expr()); // Indice en x0
-                $this->emit("mov x1, #8");
-                $this->emit("mul x0, x0, x1 // index * 8");
-                
-                $this->emit("ldr x1, [x29, #" . $sym->offset . "] // Base address from Heap");
-                $this->emit("add x1, x1, x0 // x1 = base + offset");
-                
+                $this->visitLvalueAddress($lval);
+                $this->emit("mov x1, x0 // x1 = cell address");
                 $this->emit("ldp x0, xzr, [sp], #16 // Recuperar RHS");
                 $this->emit("str x0, [x1] // Guardar en arreglo");
 
@@ -827,6 +1237,10 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
                 $sym = $this->env->getVariable($varName);
                 if ($sym) {
                     $this->emit("str x0, [x29, #" . $sym->offset . "] // Asignar a $varName");
+                    $valText = $expr->getText();
+                    if (is_numeric($valText) || preg_match('/^["\'].*["\']$/', $valText) || $valText === 'true' || $valText === 'false') {
+                        $sym->value = $valText;
+                    }
                 } else {
                     $this->addError("Variable '$varName' no definida", $lval);
                 }
@@ -1114,14 +1528,16 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
 
             // First visit the expression to get the type
             $type = 'int32';
+            $reg = 0;
             if ($ctx->exprList() && $ctx->exprList()->expr($i)) {
                 $type = $this->visit($ctx->exprList()->expr($i));
+            } else {
+                $reg = $i;
             }
             
             $sym = $this->env->setVariable($varName, $type, 8, $line, $col); 
             $this->emit("sub sp, sp, #16 // var $varName :=");
-            // x0 already has the value from $this->visit(...) above
-            $this->emit("str x0, [x29, #" . $sym->offset . "]");
+            $this->emit("str x$reg, [x29, #" . $sym->offset . "]");
         }
         return 'int32';
     }
@@ -1168,9 +1584,19 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor
         foreach ($this->environments as $env) {
             $scopeName = $env->getScopeName();
             foreach ($env->getAllSymbols() as $sym) {
+                // Transformar tipo a categoría descriptiva
+                $displayType = $sym->type;
+                if (strpos($displayType, 'func') === 0) {
+                    $displayType = 'función';
+                } elseif (strpos($displayType, '[') !== false) {
+                    $displayType = 'arreglo';
+                } else {
+                    $displayType = 'variable';
+                }
+                
                 $html .= "<tr>";
                 $html .= "<td>{$sym->name}</td>";
-                $html .= "<td>{$sym->type}</td>";
+                $html .= "<td>{$displayType}</td>";
                 $html .= "<td>$scopeName</td>";
                 $html .= "<td>{$sym->value}</td>";
                 $html .= "<td>{$sym->line}</td>";
