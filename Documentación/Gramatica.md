@@ -1,12 +1,11 @@
-# SECCIÓN 1 — GRAMÁTICA FORMAL DE GOLAMPI
-
-La gramática de Golampi está definida para permitir un análisis sintáctico eficiente mediante ANTLR4, utilizando una estructura que prioriza la resolución de ambigüedades comunes en lenguajes derivados de C y Go. A continuación se presenta la definición en notación EBNF.
+# GRAMÁTICA DE GOLAMPI
 
 ### 1.1 Estructura Global y Declaraciones
+
 ```ebnf
 program      ::= topDecl* EOF
-topDecl      ::= funcDecl 
-               | varDecl (";")? 
+topDecl      ::= funcDecl
+               | varDecl (";")?
                | constDecl (";")?
 (* topDecl permite hoisting: las funciones y variables globales se registran antes de la ejecución de main *)
 
@@ -35,6 +34,7 @@ stmt         ::= varDecl (";")?
 ```
 
 ### 1.2 Declaraciones de Variables y Constantes
+
 ```ebnf
 varDecl      ::= "var" idList type ("=" exprList)?
 (* varDecl soporta inicialización opcional; si no existe, el visitor asigna valores nulos o cero por defecto *)
@@ -46,21 +46,23 @@ shortVarDecl ::= idList ":=" exprList
 ```
 
 ### 1.3 Sistema de Tipos
+
 ```ebnf
-type          ::= primitiveType 
-                | "*" type 
-                | "[]" type 
+type          ::= primitiveType
+                | "*" type
+                | "[]" type
                 | "[" expr "]" type
 primitiveType ::= "int32" | "float32" | "bool" | "rune" | "string"
 (* Los tipos puntero y arreglo son recursivos, permitiendo estructuras como [2][3]*int32 *)
 ```
 
 ### 1.4 Sentencias de Control de Flujo
+
 ```ebnf
 assignStmt    ::= lvalueList "=" exprList
 lvalueList    ::= lvalue ("," lvalue)*
-lvalue        ::= ID 
-                | lvalue "[" expr "]" 
+lvalue        ::= ID
+                | lvalue "[" expr "]"
                 | "*" lvalue
 
 ifStmt        ::= "if" ifInit ";" expr block ("else" (ifStmt | block))?
@@ -81,6 +83,7 @@ caseClause    ::= "case" exprList ":" stmt*
 ```
 
 ### 1.5 Expresiones y Precedencia
+
 La precedencia está implementada por el orden de las reglas en el parser, de menor a mayor jerarquía:
 
 ```ebnf
@@ -105,6 +108,7 @@ arrayElement  ::= arrayLit | "{" arrayElements? "}" | expr
 ```
 
 ### 1.6 Reglas Léxicas
+
 ```ebnf
 ID            ::= [a-zA-Z_][a-zA-Z0-9_]*
 INT_LIT       ::= [0-9]+
@@ -116,4 +120,5 @@ BLOCK_COMMENT ::= "/*" .*? "*/"
 ```
 
 ### 1.7 Funciones Embebidas
-Las llamadas a funciones como `fmt.Println`, `len`, `now`, `substr` y `typeOf` se manejan sintácticamente como llamadas a métodos o funciones estándar, pero el `GolampiCompilerVisitor` las intercepta para generar código específico de biblioteca en lugar de un `bl` a una etiqueta de usuario.
+
+Funciones como `fmt.Println`, `len`, `now`, `substr` y `typeOf` se manejan sintácticamente como llamadas a métodos o funciones estándar, pero el `GolampiCompilerVisitor` las intercepta para generar código específico de biblioteca en lugar de un `bl` a una etiqueta de usuario.
