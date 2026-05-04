@@ -1072,6 +1072,72 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor {
         return ($sim && strpos($sim->tipo, 'func:') === 0) ? substr($sim->tipo, 5) : 'int32';
     }
 
+    public function visitPipeExpr(Context\PipeExprContext $ctx) {
+        $tipoIzquierdo = $this->visit($ctx->expr(0));
+        $this->emitir("stp x0, xzr, [sp, #-16]!");
+        $derecho = $ctx->expr(1);
+        $callCtx = null;
+        $curr = $derecho;
+        while ($curr) {
+            if ($curr instanceof Context\CallExprContext || $curr instanceof Context\MethodCallExprContext) {
+                $callCtx = $curr;
+                break;
+            }
+            if (method_exists($curr, 'primaryExpr')) $curr = $curr->primaryExpr();
+            elseif (method_exists($curr, 'expr')) $curr->expr();
+            elseif ($curr instanceof \Context\PrimaryExprRuleContext) $curr = $curr->primaryExpr();
+            else break;
+        }
+        if ($callCtx instanceof Context\CallExprContext) {
+            $nombre = $callCtx->primaryExpr()->getText();
+            $exprs = $callCtx->exprList() ? $callCtx->exprList()->expr() : [];
+            if ($nombre === 'len' || $nombre === 'now' || $nombre === 'substr' || $nombre === 'typeOf') {
+                $this->emitir("ldp x0, xzr, [sp], #16"); 
+            }
+            foreach ($exprs as $e) {
+                $this->visit($e);
+                $this->emitir("stp x0, xzr, [sp, #-16]!");
+            }
+            $count = count($exprs) + 1;
+            for ($i = min($count, 8) - 1; $i >= 0; $i--) {
+                $this->emitir("ldp x$i, xzr, [sp], #16");
+            }
+            $this->emitir("bl $nombre");
+            if ($count > 8) $this->emitir("add sp, sp, #" . (($count - 8) * 16));
+            $sim = $this->entorno->obtenerSimbolo($nombre);
+            return ($sim && strpos($sim->tipo, 'func:') === 0) ? substr($sim->tipo, 5) : 'int32';
+        } elseif ($callCtx instanceof Context\MethodCallExprContext) {
+            $metodo = $callCtx->primaryExpr()->getText() . "." . $callCtx->ID()->getText();
+            if ($metodo === 'fmt.Println') {
+                $this->emitir("ldp x0, xzr, [sp], #16");
+                $this->imprimirValorPorTipo($tipoIzquierdo);
+                
+                $exprs = $callCtx->exprList() ? $callCtx->exprList()->expr() : [];
+                if (!empty($exprs)) $this->emitir("bl _print_space");
+                foreach ($exprs as $i => $e) {
+                    $tipo = $this->visit($e) ?? 'int32';
+                    $this->imprimirValorPorTipo($tipo);
+                    if ($i < count($exprs) - 1) $this->emitir("bl _print_space");
+                }
+                $this->emitir("bl _print_newline");
+                return 'void';
+            }
+        }
+        $this->emitir("ldp x0, xzr, [sp], #16");
+        $nombre = $derecho->getText();
+        $this->emitir("bl $nombre");
+        $sim = $this->entorno->obtenerSimbolo($nombre);
+        return ($sim && strpos($sim->tipo, 'func:') === 0) ? substr($sim->tipo, 5) : 'int32';
+    }
+    
+    private function imprimirValorPorTipo($tipo) {
+        if ($tipo === 'int32' || $tipo === 'int' || $tipo === 'rune') $this->emitir("bl _print_int_no_nl");
+        elseif ($tipo === 'float32') { $this->emitir("fmov d0, x0"); $this->emitir("bl _print_float_noline"); }
+        elseif ($tipo === 'bool') $this->emitir("bl _print_bool_noline");
+        elseif ($tipo === 'string') $this->emitir("bl _print_str_noline");
+        else $this->emitir("bl _print_nil_noline");
+    }
+
     public function visitRelationalExpr(Context\RelationalExprContext $ctx) {
         $tL = $this->visit($ctx->expr(0)) ?? 'int32';
         $this->emitir("stp x0, xzr, [sp, #-16]!");

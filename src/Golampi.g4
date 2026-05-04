@@ -309,6 +309,7 @@ expr
     | expr op=(EQ | NEQ | LT | LE | GT | GE) expr              # RelationalExpr
     | expr AND expr                                             # AndExpr
     | expr OR  expr                                             # OrExpr
+    | expr PIPE expr                                            # PipeExpr
     | primaryExpr                                               # PrimaryExprRule
     ;
 
@@ -458,6 +459,7 @@ EQ           : '==' ;
 NEQ          : '!=' ;
 LE           : '<=' ;
 GE           : '>=' ;
+PIPE         : '|>' ;
 
 // ─────────────────────────────────────────────────────────────────
 // Operadores simples
