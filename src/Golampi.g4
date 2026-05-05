@@ -307,6 +307,8 @@ expr
     | expr op=(STAR | SLASH | PERCENT) expr                     # MultiplicativeExpr
     | expr op=(PLUS | MINUS) expr                               # AdditiveExpr
     | expr op=(EQ | NEQ | LT | LE | GT | GE) expr              # RelationalExpr
+    | expr IN LBRACK expr RANGE expr RBRACK                     # RangeInExpr
+    | expr NOT IN LBRACK expr RANGE expr RBRACK                 # RangeNotInExpr
     | expr AND expr                                             # AndExpr
     | expr OR  expr                                             # OrExpr
     | expr PIPE expr                                            # PipeExpr
@@ -423,6 +425,8 @@ CASE     : 'case'     ;
 DEFAULT  : 'default'  ;
 BREAK    : 'break'    ;
 CONTINUE : 'continue' ;
+IN       : 'in'       ;
+NOT      : 'not'      ;
 
 // ─────────────────────────────────────────────────────────────────
 // Tipos (palabras reservadas)
@@ -460,6 +464,7 @@ NEQ          : '!=' ;
 LE           : '<=' ;
 GE           : '>=' ;
 PIPE         : '|>' ;
+RANGE        : '..' ;
 
 // ─────────────────────────────────────────────────────────────────
 // Operadores simples

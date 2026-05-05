@@ -1,7 +1,7 @@
 <?php
 
 /*
- * Generated from src/Golampi.g4 by ANTLR 4.13.1
+ * Generated from src/Golampi.g4 by ANTLR 4.13.2
  */
 
 use Antlr\Antlr4\Runtime\Tree\ParseTreeVisitor;
@@ -561,44 +561,14 @@ interface GolampiVisitor extends ParseTreeVisitor
 	public function visitAndExpr(Context\AndExprContext $context);
 
 	/**
-	 * Visit a parse tree produced by the `MultiplicativeExpr` labeled alternative
+	 * Visit a parse tree produced by the `RangeNotInExpr` labeled alternative
 	 * in {@see GolampiParser::expr()}.
 	 *
-	 * @param Context\MultiplicativeExprContext $context The parse tree.
+	 * @param Context\RangeNotInExprContext $context The parse tree.
 	 *
 	 * @return mixed The visitor result.
 	 */
-	public function visitMultiplicativeExpr(Context\MultiplicativeExprContext $context);
-
-	/**
-	 * Visit a parse tree produced by the `UnaryNot` labeled alternative
-	 * in {@see GolampiParser::expr()}.
-	 *
-	 * @param Context\UnaryNotContext $context The parse tree.
-	 *
-	 * @return mixed The visitor result.
-	 */
-	public function visitUnaryNot(Context\UnaryNotContext $context);
-
-	/**
-	 * Visit a parse tree produced by the `AdditiveExpr` labeled alternative
-	 * in {@see GolampiParser::expr()}.
-	 *
-	 * @param Context\AdditiveExprContext $context The parse tree.
-	 *
-	 * @return mixed The visitor result.
-	 */
-	public function visitAdditiveExpr(Context\AdditiveExprContext $context);
-
-	/**
-	 * Visit a parse tree produced by the `AddressOf` labeled alternative
-	 * in {@see GolampiParser::expr()}.
-	 *
-	 * @param Context\AddressOfContext $context The parse tree.
-	 *
-	 * @return mixed The visitor result.
-	 */
-	public function visitAddressOf(Context\AddressOfContext $context);
+	public function visitRangeNotInExpr(Context\RangeNotInExprContext $context);
 
 	/**
 	 * Visit a parse tree produced by the `UnaryMinus` labeled alternative
@@ -629,6 +599,66 @@ interface GolampiVisitor extends ParseTreeVisitor
 	 * @return mixed The visitor result.
 	 */
 	public function visitOrExpr(Context\OrExprContext $context);
+
+	/**
+	 * Visit a parse tree produced by the `MultiplicativeExpr` labeled alternative
+	 * in {@see GolampiParser::expr()}.
+	 *
+	 * @param Context\MultiplicativeExprContext $context The parse tree.
+	 *
+	 * @return mixed The visitor result.
+	 */
+	public function visitMultiplicativeExpr(Context\MultiplicativeExprContext $context);
+
+	/**
+	 * Visit a parse tree produced by the `UnaryNot` labeled alternative
+	 * in {@see GolampiParser::expr()}.
+	 *
+	 * @param Context\UnaryNotContext $context The parse tree.
+	 *
+	 * @return mixed The visitor result.
+	 */
+	public function visitUnaryNot(Context\UnaryNotContext $context);
+
+	/**
+	 * Visit a parse tree produced by the `AdditiveExpr` labeled alternative
+	 * in {@see GolampiParser::expr()}.
+	 *
+	 * @param Context\AdditiveExprContext $context The parse tree.
+	 *
+	 * @return mixed The visitor result.
+	 */
+	public function visitAdditiveExpr(Context\AdditiveExprContext $context);
+
+	/**
+	 * Visit a parse tree produced by the `PipeExpr` labeled alternative
+	 * in {@see GolampiParser::expr()}.
+	 *
+	 * @param Context\PipeExprContext $context The parse tree.
+	 *
+	 * @return mixed The visitor result.
+	 */
+	public function visitPipeExpr(Context\PipeExprContext $context);
+
+	/**
+	 * Visit a parse tree produced by the `AddressOf` labeled alternative
+	 * in {@see GolampiParser::expr()}.
+	 *
+	 * @param Context\AddressOfContext $context The parse tree.
+	 *
+	 * @return mixed The visitor result.
+	 */
+	public function visitAddressOf(Context\AddressOfContext $context);
+
+	/**
+	 * Visit a parse tree produced by the `RangeInExpr` labeled alternative
+	 * in {@see GolampiParser::expr()}.
+	 *
+	 * @param Context\RangeInExprContext $context The parse tree.
+	 *
+	 * @return mixed The visitor result.
+	 */
+	public function visitRangeInExpr(Context\RangeInExprContext $context);
 
 	/**
 	 * Visit a parse tree produced by the `Deref` labeled alternative

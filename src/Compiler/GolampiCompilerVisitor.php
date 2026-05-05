@@ -1183,6 +1183,40 @@ class GolampiCompilerVisitor extends GolampiBaseVisitor {
         return 'bool';
     }
 
+    public function visitRangeInExpr(Context\RangeInExprContext $ctx) {
+        return $this->generarRango($ctx, false);
+    }
+
+    public function visitRangeNotInExpr(Context\RangeNotInExprContext $ctx) {
+        return $this->generarRango($ctx, true);
+    }
+
+    private function generarRango($ctx, $esNotIn) {
+        $this->visit($ctx->expr(0));
+        $this->emitir("stp x0, xzr, [sp, #-16]!");
+        $l_fuera = $this->nuevaEtiqueta("L_range_f");
+        $l_fin = $this->nuevaEtiqueta("L_range_e");
+        $this->visit($ctx->expr(1));
+        $this->emitir("mov x1, x0");
+        $this->emitir("ldr x0, [sp]");
+        $this->emitir("cmp x0, x1");
+        $this->emitir("b.lt $l_fuera");
+        $this->visit($ctx->expr(2));
+        $this->emitir("mov x1, x0");
+        $this->emitir("ldr x0, [sp]");
+        $this->emitir("cmp x0, x1");
+        $this->emitir("b.gt $l_fuera");
+        $valDentro = $esNotIn ? "#0" : "#1";
+        $this->emitir("mov x0, $valDentro");
+        $this->emitir("b $l_fin");
+        $this->emitirEtiqueta($l_fuera);
+        $valFuera = $esNotIn ? "#1" : "#0";
+        $this->emitir("mov x0, $valFuera");
+        $this->emitirEtiqueta($l_fin);
+        $this->emitir("add sp, sp, #16");
+        return 'bool';
+    }
+
     public function visitAdditiveExpr(Context\AdditiveExprContext $ctx) {
         $tL = $this->visit($ctx->expr(0)) ?? 'int32';
         $this->emitir("stp x0, xzr, [sp, #-16]!");
